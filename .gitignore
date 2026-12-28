@@ -22,6 +22,8 @@ node_modules/
 dist/
 .superpowers/brainstorm/
 frontend/src-tauri/target/
+# Tauri 生成的 schema 缓存
+frontend/src-tauri/gen/schemas/
 services/gateway/target/
 services/k8s/target/
 # 运行产物（审计兜底等本地数据）
