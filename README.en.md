@@ -139,7 +139,7 @@ super-ops/
 ├── bench/                     # ecat-bench load-test entry (BENCH_TARGET=health|login)
 ├── config/                    # per-service YAML configs
 ├── deploy/                    # docker-compose.yml + init.sql + prometheus.yml + helm/superops (Chart)
-└── docs/                      # audit report / plans / architecture diagram
+└── docs/                      # architecture diagrams / image assets / multicloud guide
     └── images/                #  architecture / design / structure / flow / security / lifecycle / tree
                                #  + pet.svg (mascot sheet) / pet-states.svg (three states) / pet-icon.svg
 ```
@@ -257,8 +257,8 @@ Infra passwords are injected via `deploy/.env` (template: `deploy/.env.example`)
 
 ## Tests & CI
 
-- 444 workspace unit/integration tests, all passing (gateway 114 / k8s 18 / collector 65 / ecat crates; see the test matrix in `docs/audit-report-2026-08-06.md`)
-- E2E & security: login/register, k8s route happy & error paths, auth bypass, JWT forgery, 429 rate limit, 503 breaker, API Key lifecycle (see `docs/audit-report-2026-08-06.md`)
+- 444 workspace unit/integration tests, all passing (gateway 114 / k8s 18 / collector 65 / ecat crates)
+- E2E & security: login/register, k8s route happy & error paths, auth bypass, JWT forgery, 429 rate limit, 503 breaker, API Key lifecycle
 - Runtime checks: Consul register/deregister, KV hot reload (threshold 3↔10 both ways), Jaeger spans, Prometheus target up
 - Workspace-wide `cargo clippy --all-targets` has zero warnings; frontend build is warning-free (route-level code splitting + vendor chunking, vendor-antd 786.5kB / index 15.3kB)
 - CI (`.github/workflows/ci.yml`), four pipelines: workspace `cargo fmt --check` + `cargo check --workspace` + `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`; frontend `npm ci` + `npm run test` + `npm run build`; `docker build` for all three service images (**build only, never pushed** — `gateway` / `k8s` / `collector`) + `cargo build -p bench` smoke compile
@@ -286,11 +286,8 @@ Infra passwords are injected via `deploy/.env` (template: `deploy/.env.example`)
 
 ## Docs
 
-- `docs/audit-report-2026-08-06.md` — full audit report (test matrix, security checklist, fixes)
-- `docs/project-plan-2026-08.md` — next-phase project plan (team reconnaissance synthesis: task list / risk register / role matrix / sprint plan)
 - `docs/images/` — architecture & diagram gallery (architecture / flow / design / structure / security / lifecycle / tree)
 - `docs/images/pet.svg`, `pet-states.svg`, `pet-icon.svg` — the SuperCat mascot sheet, its three states, and the icon
-- `docs/superpowers/plans/` — per-phase implementation plans (P1 MVP / P2 resilience / P3 integration)
 - `CHANGELOG.md` — changelog
 
 ## Support
@@ -301,19 +298,15 @@ If this project helps you, we welcome your support — scan the QR code to donat
 |---|---|
 | <img src="docs/alipay.png" width="130" height="130" alt="Alipay QR code"> | <img src="docs/weixinpay.png" width="130" height="130" alt="WeChat Pay QR code"> |
 
-### Crypto Donation
 
-If this project helps you, donations are welcome. Thank you!
+## 项目授权 / Project License
 
-| Network | QR Code | Wallet Address |
-|---|---|---|
-| BNB Smart Chain (BEP20) | [<img src="docs/coin/1.jpg" width="150" alt="BNB Smart Chain (BEP20)">](docs/coin/1.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Tron (TRC20) | [<img src="docs/coin/2.jpg" width="150" alt="Tron (TRC20)">](docs/coin/2.jpg) | `TEdDHWLajt1XvqtPDWmQctdrJaC3pzZZzz` |
-| Ethereum (ERC20) | [<img src="docs/coin/3.jpg" width="150" alt="Ethereum (ERC20)">](docs/coin/3.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Aptos | [<img src="docs/coin/4.jpg" width="150" alt="Aptos">](docs/coin/4.jpg) | `0x836e3780edfc3f7b2372b39e2a1a3a5d7adfaccd96c726f21cfde1b50dd68030` |
-| Plasma | [<img src="docs/coin/5.jpg" width="150" alt="Plasma">](docs/coin/5.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Polygon POS | [<img src="docs/coin/6.jpg" width="150" alt="Polygon POS">](docs/coin/6.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Solana | [<img src="docs/coin/7.jpg" width="150" alt="Solana">](docs/coin/7.jpg) | `2hfhboHdmdrYsY25XfQSsEWxq5ip4EQsR7f4AzSRMUyr` |
-| The Open Network (TON) | [<img src="docs/coin/8.jpg" width="150" alt="The Open Network (TON)">](docs/coin/8.jpg) | `UQB9kFQohzmXUir9QSSZq01iwl9aQZIDdBpNmDklljRtCoGK` |
-| Arbitrum One | [<img src="docs/coin/9.jpg" width="150" alt="Arbitrum One">](docs/coin/9.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| AVAX C-Chain | [<img src="docs/coin/10.jpg" width="150" alt="AVAX C-Chain">](docs/coin/10.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
+Copyright (c) 2026 erik <erik@erik.xyz> — https://erik.xyz
+
+- 本项目仅供个人学习、研究使用。
+- 未经作者书面授权，禁止任何形式的商业使用（包括但不限于商业部署、付费服务、二次销售、SaaS 运营及以本项目为基础提供商业服务）。
+- 商业授权请联系 **erik@erik.xyz**。
+- 未经授权的商业使用，作者将在全球范围内依法追究法律责任，并保留终身追责的权利。
+- 第三方组件仍遵循其各自原有的许可证；视觉资产适用仓库内的 ASSETS-LICENSE.md（如适用）。
+
+**English:** This project is provided for personal study and research only. Commercial use of any kind requires prior written authorization from the author (erik@erik.xyz). Unauthorized commercial use will be pursued for legal liability worldwide, and the author reserves the right to pursue such liability for life. Third-party components remain under their original licenses; visual assets are governed by ASSETS-LICENSE.md where applicable.

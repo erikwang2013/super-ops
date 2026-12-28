@@ -167,7 +167,7 @@ super-ops/
 ├── bench/                     # ecat-bench 压测入口（BENCH_TARGET=health|login）
 ├── config/                    # 各服务 YAML 配置
 ├── deploy/                    # docker-compose.yml + init.sql + prometheus.yml + helm/superops（Chart）
-└── docs/                      # 审查报告 / 实施计划 / 架构图
+└── docs/                      # 架构图 / 项目图像资产 / 多云接入指南
     └── images/                #  architecture / design / structure / flow / security / lifecycle / tree
                                #  + pet.svg（超猫设定图）/ pet-states.svg（三态）/ pet-icon.svg（图标）
 ```
@@ -285,8 +285,8 @@ cd frontend && npm install && npm run dev    # http://localhost:3000
 
 ## 测试与 CI
 
-- workspace 单测/集成测试 444 项全过（gateway 114 / k8s 18 / collector 65 / ecat 组件，见 `docs/audit-report-2026-08-06.md` 测试矩阵）
-- 端到端与安全验证：登录/注册、k8s 路由正误路径、认证绕过、JWT 伪造、限流 429、熔断 503、API Key 生命周期（见 `docs/audit-report-2026-08-06.md`）
+- workspace 单测/集成测试 444 项全过（gateway 114 / k8s 18 / collector 65 / ecat 组件）
+- 端到端与安全验证：登录/注册、k8s 路由正误路径、认证绕过、JWT 伪造、限流 429、熔断 503、API Key 生命周期
 - 运行时验证：Consul 注册/注销、KV 热更新（阈值 3↔10 双向生效）、Jaeger span、Prometheus target up
 - workspace `cargo clippy --all-targets` 零警告；前端构建零警告（路由级代码拆分 + 供应商分包，vendor-antd 786.5kB / index 15.3kB）
 - CI（`.github/workflows/ci.yml`）四条流水线：workspace `cargo fmt --check` + `cargo check --workspace` + `cargo test --workspace`；`cargo clippy --workspace --all-targets -- -D warnings`；前端 `npm ci` + `npm run test` + `npm run build`；三个服务镜像 `docker build`（**仅构建不推送**，`gateway` / `k8s` / `collector`）+ `cargo build -p bench` 压测入口编译冒烟
@@ -318,12 +318,9 @@ cd frontend && npm install && npm run dev    # http://localhost:3000
 
 ## 文档
 
-- `docs/audit-report-2026-08-06.md` — 全量审查报告（测试矩阵、安全清单、修复记录）
-- `docs/project-plan-2026-08.md` — 下一阶段项目规划（团队侦察合成：任务清单 / 风险登记册 / 分工矩阵 / 冲刺计划）
 - `docs/multicloud.md` — 多云接入指南（多集群注册流程、按集群操作端点、跨集群聚合视图）
 - `docs/images/` — 架构图与图集（architecture / flow / design / structure / security / lifecycle / tree）
 - `docs/images/pet.svg`、`pet-states.svg`、`pet-icon.svg` — 项目宠物「超猫」设定图、三态图与图标
-- `docs/superpowers/plans/` — 各阶段实施计划（P1 MVP / P2 韧性 / P3 集成）
 - `CHANGELOG.md` — 变更日志
 
 ## 支持
@@ -334,19 +331,15 @@ cd frontend && npm install && npm run dev    # http://localhost:3000
 |---|---|
 | <img src="docs/alipay.png" width="130" height="130" alt="支付宝收款码"> | <img src="docs/weixinpay.png" width="130" height="130" alt="微信收款码"> |
 
-### 虚拟币打赏 (Crypto Donation)
 
-如果这个项目对你有帮助，欢迎扫描二维码打赏支持，谢谢！
+## 项目授权 / Project License
 
-| 主网 (Network) | 二维码 (QR Code) | 钱包地址 (Wallet Address) |
-|---|---|---|
-| BNB Smart Chain (BEP20) | [<img src="docs/coin/1.jpg" width="150" alt="BNB Smart Chain (BEP20)">](docs/coin/1.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Tron (TRC20) | [<img src="docs/coin/2.jpg" width="150" alt="Tron (TRC20)">](docs/coin/2.jpg) | `TEdDHWLajt1XvqtPDWmQctdrJaC3pzZZzz` |
-| Ethereum (ERC20) | [<img src="docs/coin/3.jpg" width="150" alt="Ethereum (ERC20)">](docs/coin/3.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Aptos | [<img src="docs/coin/4.jpg" width="150" alt="Aptos">](docs/coin/4.jpg) | `0x836e3780edfc3f7b2372b39e2a1a3a5d7adfaccd96c726f21cfde1b50dd68030` |
-| Plasma | [<img src="docs/coin/5.jpg" width="150" alt="Plasma">](docs/coin/5.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Polygon POS | [<img src="docs/coin/6.jpg" width="150" alt="Polygon POS">](docs/coin/6.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| Solana | [<img src="docs/coin/7.jpg" width="150" alt="Solana">](docs/coin/7.jpg) | `2hfhboHdmdrYsY25XfQSsEWxq5ip4EQsR7f4AzSRMUyr` |
-| The Open Network (TON) | [<img src="docs/coin/8.jpg" width="150" alt="The Open Network (TON)">](docs/coin/8.jpg) | `UQB9kFQohzmXUir9QSSZq01iwl9aQZIDdBpNmDklljRtCoGK` |
-| Arbitrum One | [<img src="docs/coin/9.jpg" width="150" alt="Arbitrum One">](docs/coin/9.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
-| AVAX C-Chain | [<img src="docs/coin/10.jpg" width="150" alt="AVAX C-Chain">](docs/coin/10.jpg) | `0x355d429f97511897ccb4e271ec888205f9ab6629` |
+Copyright (c) 2026 erik <erik@erik.xyz> — https://erik.xyz
+
+- 本项目仅供个人学习、研究使用。
+- 未经作者书面授权，禁止任何形式的商业使用（包括但不限于商业部署、付费服务、二次销售、SaaS 运营及以本项目为基础提供商业服务）。
+- 商业授权请联系 **erik@erik.xyz**。
+- 未经授权的商业使用，作者将在全球范围内依法追究法律责任，并保留终身追责的权利。
+- 第三方组件仍遵循其各自原有的许可证；视觉资产适用仓库内的 ASSETS-LICENSE.md（如适用）。
+
+**English:** This project is provided for personal study and research only. Commercial use of any kind requires prior written authorization from the author (erik@erik.xyz). Unauthorized commercial use will be pursued for legal liability worldwide, and the author reserves the right to pursue such liability for life. Third-party components remain under their original licenses; visual assets are governed by ASSETS-LICENSE.md where applicable.
