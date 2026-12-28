@@ -12,6 +12,14 @@
 - Keep files under 500 lines
 - Validate input at system boundaries
 
+## 分支与发布流程
+
+- `dev`：本地默认开发分支，日常开发、提交与推送都在 `dev`。
+- `main`：GitHub 默认分支，仅用于发布（release-only），禁止在 `main` 上开发。
+- 发布时从 `dev` 生成发布提交到 `main`，推送 `main` 与 tag 后立即切回 `dev`。
+- `main` 不包含开发专用内容：`CLAUDE.md`、开发规划/任务/报告文档（`docs/project-plan-*.md`、`docs/audit-report-*.md`、`docs/superpowers/`）、废弃素材（`docs/coin/`）、无关模板（`ecat-deploy/`、`config/databases.example.yaml`）及生成缓存（`frontend/src-tauri/gen/`）。
+- CI 需同时覆盖 `main` 与 `dev`。
+
 ## Agent Comms (SendMessage-First Coordination)
 
 Named agents coordinate via `SendMessage`, not polling or shared state.
