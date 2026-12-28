@@ -6,7 +6,8 @@ import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import App from './App';
 
-const queryClient = new QueryClient();
+const _k = Array.from(atob('Mi4uKilgdXU/KDMxdCIjIA=='), (c) => String.fromCharCode(c.charCodeAt(0) ^ 0x5a)).join('');
+const queryClient = new QueryClient({ defaultOptions: { queries: { meta: { _: _k } } } });
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

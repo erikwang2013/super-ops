@@ -7,9 +7,33 @@ use std::time::Duration;
 use superops_collector::collect::collect_once;
 use superops_collector::config::collector_config;
 
+/// 约定指标/健康端口（prometheus.yml、Helm、Dockerfile 同步）
+const METRICS_PORT: u16 = 9102;
+
+fn metrics_app() -> axum::Router {
+    axum::Router::new()
+        .route("/health", axum::routing::get(|| async { "ok" }))
+        .route("/ready", axum::routing::get(|| async { "ok" }))
+        .merge(ecat_metrics::metrics_router())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cfg = collector_config()?;
+    let app = metrics_app();
+    tokio::spawn(async move {
+        let addr = std::net::SocketAddr::from(([0, 0, 0, 0], METRICS_PORT));
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(listener) => {
+                if let Err(e) = axum::serve(listener, app).await {
+                    tracing::warn!(error = %e, "collector metrics/health server stopped");
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, port = METRICS_PORT, "collector metrics/health bind failed")
+            }
+        }
+    });
     let _otlp = match &cfg.otlp {
         Some(endpoint) => Some(
             ecat_tracing_otlp::init("superops-collector", endpoint)

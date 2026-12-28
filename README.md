@@ -6,7 +6,7 @@
 
 <p align="center"><em>超猫 SuperCat · SuperOps 项目宠物 —— 耳尖是告警天线，项圈 LED 是熔断器状态灯</em></p>
 
-基于 [e-cat](https://github.com/erik/e-cat) 框架生态构建的智能运维平台（v1.9.2）。API 网关统一承载认证、限流、熔断、反向代理与 GraphQL；Kubernetes 资源服务提供查询、日志、Watch 与终端 exec；Collector 负责指标采集、巡检、告警与领域事件发布；Tauri 桌面前端完成可视化操作。
+基于 [e-cat](https://github.com/erik/e-cat) 框架生态构建的智能运维平台（v1.9.3）。API 网关统一承载认证、限流、熔断、反向代理与 GraphQL；Kubernetes 资源服务提供查询、日志、Watch 与终端 exec；Collector 负责指标采集、巡检、告警与领域事件发布；Tauri 桌面前端完成可视化操作。
 
 ## 项目宠物
 
@@ -179,7 +179,7 @@ super-ops/
 ### Gateway（:8080）
 | 功能 | 说明 |
 |---|---|
-| 认证 | 登录/注册；JWT 签发/校验基于框架 ecat-auth（HS256、`AuthClaims` 统一注入、密钥 ≥32 字节强制校验）；可选 OAuth2 层（ecat-auth，配置 `oauth2` 段即启用）；`X-API-Key` 内存表鉴权（吊销即时生效）；WS 场景支持 query token 回退；角色体系 admin/operator/viewer（首个注册用户自动 admin；operator 含 api:read/api:write/ops:audit/ops:cmdb/ops:scripts，viewer 仅 api:read；API Key 按用户角色走同一映射） |
+| 认证 | 登录/注册；JWT 签发/校验基于框架 ecat-auth（HS256、`AuthClaims` 统一注入、密钥 ≥32 字节强制校验）；可选 OAuth2 层（ecat-auth，配置 `oauth2` 段即启用）；`X-API-Key` 内存表鉴权（吊销即时生效）；WS 场景支持 Sec-WebSocket-Protocol 子协议鉴权（query token 仅兼容回退）；角色体系 admin/operator/viewer（首个注册用户自动 admin；operator 含 api:read/api:write/ops:audit/ops:cmdb/ops:scripts，viewer 仅 api:read；API Key 按用户角色走同一映射） |
 | 限流 | 登录 10 次/60s/IP；Redis 共享计数（不可用自动回退内存）；阈值经 Consul KV 动态调整 |
 | 熔断 | k8s 代理路由 5xx 连续失败熔断 10s（失败率 50%/窗口 30s/半开探针 3），期间 503 |
 | 服务间鉴权 | gateway → k8s-service 的每次 gRPC 调用注入 `authorization: Bearer <token>`（`services.k8s.token` 非空时启用，须与 k8s-service.yaml `auth.token` 一致）；留空 = 明文连接（本地开发） |
@@ -192,7 +192,7 @@ super-ops/
 | 脚本库 | `/api/scripts`（GET/POST）、`/api/scripts/{id}`（DELETE）、`/api/scripts/{id}/run`（POST → k8s Job 批量执行）、`/api/scripts/runs`（GET 运行记录），仅支持 shell（busybox:1.36），require_role("ops:scripts") |
 | 审批 | 删除 deployment 门禁（`approval.enabled` 时未审批删除返回 412）；`GET/POST /api/approvals`（kind=delete，target 约定 `"{cluster_id}/{ns}/{name}"`）、`POST /api/approvals/{id}/decide`；**默认关闭** |
 | 多租户 | `x-tenant-id` 请求头经 `require_tenant` 中间件解析（仅小写字母/数字/连字符 1..=64，非法/缺失回落 `default`）；cmdb/scripts 数据按 `tenant_id` 隔离 |
-| 保险库 | `/api/secrets`（GET 列表 / POST 创建 / GET+DELETE 单条，AES-256-GCM 加密）；`SUPEROPS_MASTER_KEY` 未配置或非 32 字节 → 全部接口 503；密文值不入日志 |
+| 保险库 | `/api/secrets`（GET 列表 / POST 创建 / GET+DELETE 单条，AES-256-GCM 加密）；`SUPEROPS_MASTER_KEY` 未配置或非 32 字节 → 全部接口 503；密文值不入日志；require_role("ops:secrets")（仅 admin） |
 | 录制 | exec WebSocket 帧旁路写入 ClickHouse `exec_session`（帧含会话级 seq 序号，回放按 timestamp, seq 定序）；`/api/recordings`（GET 列表）、`/api/recordings/{sid}/frames`（GET，上限 5000 帧）、`/api/recordings/{sid}`（DELETE），read api:read / write api:write；`recording.enabled` 配置开关（默认开启） |
 | 文件 | `POST /api/files`（multipart 10MB 上限，文件名白名单）+ `GET /api/files/{name}`，MinIO 存储，api:write/api:read |
 | 告警中心 | `GET /api/alerts?level=&limit=50`（ClickHouse `alert_event`，ops:cmdb）、`POST /api/alerts/{id}/ack`（api:write，幂等）、`GET /api/alerts/acks` |
@@ -224,7 +224,7 @@ super-ops/
 按调度周期采集指标 → ClickHouse 快照；日志采集（logtail.rs：周期采集 Pod 日志 → ClickHouse，**Redis 游标**记录每 Pod 已采位置续采、游标行消失判定日志轮转回退全量，`cursor_ttl_secs` 控制游标保留，配置 `search:` 段时按行索引到 Elasticsearch / OpenSearch）；巡检与周期任务经 **分布式锁**保证多实例下只跑一次（inspect.rs `with_task_lock`，TTL 300s，drift / rollback / housekeeping 共用）；告警规则求值（读 MySQL `alert_rule`，`alert_consecutive` 连续 N 周期超标触发 + open 去重，`max_not_ready` 限制节点级告警，`action=restart/scale` 时执行自愈动作——`selfheal.enabled` 默认关闭且带冷却与副本上限，告警触发后经 ecat-events 发布领域事件）；告警通知（generic/钉钉/企微 webhook + SMTP 邮件 `kind=email`，`levels` 级别过滤 + 值班人附加，按 target 静默窗口，默认 300s）；配置漂移检测（drift.rs：CMDB deployment 资产 vs 集群实际 deployment，差异写 ClickHouse `drift_event` 并发布领域事件，`drift.enabled` **默认关闭**）；发布自动回滚（rollback.rs：`status=ok` 的发布在 `delay_secs` 后进入 `window_secs` 观察窗口，deployment 缺失或 ready==0 且 replicas>0 时恢复旧镜像并标记 failed，回滚后发布领域事件，`rollback.enabled` **默认关闭**）；治理任务（housekeeping.rs：MySQL 备份 + 容量/成本估算）；审计事件消费（events.rs，消息后端按 `mqtt:` / `nats:` / `mq:` 优先级装配，见 mq.rs）；领域事件发布（domain_events.rs，ecat-events 远程总线复用消息后端）；注册中心（on_start：`etcd:` 段配置则注册 etcd，30s lease + `superops/services` 前缀，否则回落 Consul）；OTLP span 导出。
 
 ### Frontend（:3000）
-登录、集群列表/详情、Pod 列表与日志、Deployment、Node、终端页（WS 双向流，token query 鉴权、binaryType 处理、可选容器、会话前确认框 + 服务端超时断开）；dashboard 卡片接入真实接口（集群数 / Docker 主机数（metrics query，临时指标 app）/ 活跃告警（告警中心接口））+ 集群健康聚合卡片（每集群节点/Pod Ready 汇总 + totals）；CMDB 资产页（`/cmdb`，ProTable + 新建弹窗 + 「拓扑图」Tab（手写 SVG 圆环布局：资产类型着色 + 状态描边 + 同步按钮），菜单位于 Kubernetes 与运维中心之间）；脚本库页（`/ops/scripts`，脚本列表 + 运行记录双 ProTable）；运维中心（`/ops/audit` 审计、`/ops/apikeys` API Key、`/ops/users` 用户管理、`/ops/alerts` 告警中心（10s 轮询 + 确认 + 一键建单）、`/ops/alert-rules` 告警规则（CRUD + 启用开关）、`/ops/metrics` 指标看板（复用 metrics query）、`/ops/logs` 日志检索（条件 + 时间范围）、`/ops/recordings` 录制回放（帧按 seq 定序）、`/ops/approvals` 审批中心（状态过滤 + 通过/拒绝/取消/reopen）、`/ops/secrets` 保险库（加密存储 + 解密查看/复制，主密钥未配置时展示 503 提示）、`/ops/files` 文件管理（multipart 上传 / 按名下载）、`/ops/oncall` 值班排班、`/ops/traces` 链路追踪（Jaeger UI 嵌入）、`/ops/tickets` 工单系统（状态流转）、`/ops/releases` 发布流水线（镜像更新 + 记录 + 回滚按钮）、`/ops/chaos` 混沌演练（实验 CRUD + 执行）、`/ops/runbooks` Runbook 剧本（步骤执行）、`/ops/capacity` 容量/成本趋势（手写 SVG 图）、`/ops/backups` DB 备份状态（含备份存储对象卡片）、`/ops/events` 领域事件（类型过滤 + 级别着色）、`/ops/config` 配置中心（Consul KV 浏览/编辑/删除）、`/ops/quota` 资源配额（集群+命名空间限额）、`/ops/grafana` Grafana 嵌入页（iframe sandbox，URL 优先级 `?url=` > `VITE_GRAFANA_URL` > localhost:3000））；Pods/Deployments/Nodes 独立页带集群选择器（默认首个集群，不再硬编码 `default`；集群详情页内嵌场景不受影响）；项目宠物「超猫」已进入代码：登录页与侧边栏 Logo、favicon 使用 `components/super-pet.tsx`（内联 SVG），总览页「超猫值守」卡片按未确认告警级别实时切换三态（`CRIT*` → 熔断红、`WARN*` → 降级黄、无告警 → 健康绿），「活跃告警」指标卡同源。
+登录、集群列表/详情、Pod 列表与日志、Deployment、Node、终端页（WS 双向流，Sec-WebSocket-Protocol 子协议鉴权、binaryType 处理、可选容器、集群下拉选择、会话前确认框 + 服务端超时断开）；dashboard 卡片接入真实接口（集群数 / CMDB 主机数 / CMDB 应用资产数 / 活跃告警（告警中心接口））+ 集群健康聚合卡片（每集群节点/Pod Ready 汇总 + totals）；CMDB 资产页（`/cmdb`，ProTable + 新建弹窗 + 「拓扑图」Tab（手写 SVG 圆环布局：资产类型着色 + 状态描边 + 同步按钮），菜单位于 Kubernetes 与运维中心之间）；脚本库页（`/ops/scripts`，脚本列表 + 运行记录双 ProTable）；运维中心（`/ops/audit` 审计、`/ops/apikeys` API Key、`/ops/users` 用户管理、`/ops/alerts` 告警中心（10s 轮询 + 确认 + 一键建单）、`/ops/alert-rules` 告警规则（CRUD + 启用开关）、`/ops/metrics` 指标看板（复用 metrics query）、`/ops/logs` 日志检索（条件 + 时间范围）、`/ops/recordings` 录制回放（帧按 seq 定序）、`/ops/approvals` 审批中心（状态过滤 + 通过/拒绝/取消/reopen）、`/ops/secrets` 保险库（加密存储 + 解密查看/复制，主密钥未配置时展示 503 提示）、`/ops/files` 文件管理（multipart 上传 / 按名下载）、`/ops/oncall` 值班排班、`/ops/traces` 链路追踪（Jaeger UI 嵌入）、`/ops/tickets` 工单系统（状态流转）、`/ops/releases` 发布流水线（镜像更新 + 记录 + 回滚按钮）、`/ops/chaos` 混沌演练（实验 CRUD + 执行）、`/ops/runbooks` Runbook 剧本（步骤执行）、`/ops/capacity` 容量/成本趋势（手写 SVG 图）、`/ops/backups` DB 备份状态（含备份存储对象卡片）、`/ops/events` 领域事件（类型过滤 + 级别着色）、`/ops/config` 配置中心（Consul KV 浏览/编辑/删除）、`/ops/quota` 资源配额（集群+命名空间限额）、`/ops/grafana` Grafana 嵌入页（iframe sandbox，基地址 `VITE_GRAFANA_URL`（默认 http://localhost:3001），`?url=` 仅允许同源覆盖））；Pods/Deployments/Nodes 独立页带集群选择器（默认首个集群，不再硬编码 `default`；集群详情页内嵌场景不受影响）；项目宠物「超猫」已进入代码：登录页与侧边栏 Logo、favicon 使用 `components/super-pet.tsx`（内联 SVG），总览页「超猫值守」卡片按未确认告警级别实时切换三态（`CRIT*` → 熔断红、`WARN*` → 降级黄、无告警 → 健康绿），「活跃告警」指标卡同源。
 
 ### API 一览（OpenAPI 见 /api/docs）
 `/api/auth/register|login`、`/api/keys`（CRUD）、`/api/users`（`PATCH /{id}/status` 启用/禁用）、`/api/audit/events`（审计查询，limit/offset/level）、`/api/logs/search`（日志检索，ClickHouse / ES-OpenSearch 分流）、`/api/cmdb/assets`（GET/POST）、`/api/cmdb/stats`（GET）、`/api/cmdb/topology`（GET 拓扑查询）、`/api/cmdb/topology/sync`（POST 拓扑同步）、`/api/cmdb/topology/explore`（POST 原生图查询）、`/api/cmdb/assets/{id}`（DELETE）、`/api/scripts`（GET/POST）、`/api/scripts/{id}`（DELETE）、`/api/scripts/{id}/run`（POST）、`/api/scripts/runs`（GET）、`/api/approvals`（GET/POST，delete 审批门禁）、`/api/approvals/{id}/decide`（POST）、`/api/secrets`（GET/POST）、`/api/secrets/{name}`（GET/DELETE）、`/api/recordings`（GET）、`/api/recordings/{sid}`（DELETE）、`/api/recordings/{sid}/frames`（GET）、`/api/files`（POST 上传）、`/api/files/{name}`（GET 下载）、`/api/alerts`（GET，level/limit）、`/api/alerts/{id}/ack`（POST）、`/api/alerts/acks`（GET）、`/api/alert-rules`（GET/POST/PATCH/DELETE，规则引擎）、`/api/tickets`（GET/POST）、`/api/tickets/{id}`（GET/PATCH/DELETE）、`/api/runbooks`（GET/POST）、`/api/runbooks/{id}`（GET/PATCH/DELETE）、`/api/runbooks/{id}/run`（POST）、`/api/oncall`（GET/POST）、`/api/releases`（GET/POST）、`/api/releases/{id}/rollback`（POST）、`/api/chaos`（GET/POST）、`/api/chaos/{id}`（DELETE）、`/api/chaos/{id}/run`（POST）、`/api/quota`（GET/POST）、`/api/quota/{id}`（DELETE）、`/api/capacity/summary|trend`（GET）、`/api/backups/status`（GET/POST）、`/api/backups/summary`（GET）、`/api/backups/objects`（GET，S3/MinIO 对象列表）、`/api/events`（GET，领域事件，event_type 过滤）、`/api/graphql`（POST，GraphQL）、`/api/config/remote/keys`（GET）、`/api/config/remote/keys/{key}`（GET/PUT/DELETE，Consul KV）、`/api/k8s/aggregate`（GET，跨集群汇总）、`/api/k8s/clusters[/{id}][/pods|/deployments|/nodes|/metrics]`、`/api/k8s/clusters/{id}/pods/{ns}/{pod}/logs|exec`（exec 需 `?confirm=1`）、`/api/k8s/clusters/{id}/deployments/{ns}/{name}/scale|restart`（`DELETE` 删除）、`/api/v1/metrics/query`、`/api/health`、`/api/docs`。
@@ -233,7 +233,7 @@ super-ops/
 
 ```bash
 # 1. 基础设施（MySQL 3307 / Redis 6380 / ClickHouse 8124 / Prometheus 9095 /
-#    Kafka 9092 / Consul 8500 / Jaeger 4317+16686 / MinIO 9002+9003）
+#    Grafana 3001 / Alertmanager 9094 / Kafka 9092 / Consul 8500 / Jaeger 4317+16686 / MinIO 9002+9003）
 cd deploy && cp .env.example .env && sudo docker compose up -d
 
 # 2. 生成 protobuf（首次或 proto 变更后）
@@ -259,14 +259,16 @@ cd frontend && npm install && npm run dev    # http://localhost:3000
 |---|---|
 | gateway HTTP | 8080 |
 | gateway gRPC | 9090 |
-| k8s service gRPC | 9091 |
-| collector | 0（仅任务） |
+| k8s service | 9091 (gRPC) / 9101 (metrics+health) |
+| collector | 9102 (metrics+health) |
 | frontend (vite) | 3000 |
 | MinIO | 9002 (API) / 9003 (console) |
 | MySQL | 3307 |
 | Redis | 6380 |
 | ClickHouse | 8124 (HTTP) / 9001 (native) |
 | Prometheus | 9095 |
+| Grafana | 3001 |
+| Alertmanager | 9094 |
 | Kafka | 9092 |
 | Consul | 8500 |
 | Jaeger | 4317 (OTLP) / 16686 (UI) |
@@ -280,16 +282,17 @@ cd frontend && npm install && npm run dev    # http://localhost:3000
 | `SUPEROPS_MASTER_KEY` | 保险库主密钥（32 字节；未设置时 `/api/secrets` 503） |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | MinIO 凭据（`deploy/.env`，生产必改） |
 | `RUST_LOG` | tracing 级别（缺省 info） |
+| `VITE_GRAFANA_URL` | 前端构建期 Grafana 嵌入基地址（缺省 http://localhost:3001） |
 
 基础设施密码通过 `deploy/.env` 注入 compose（模板见 `deploy/.env.example`）；各服务 YAML 见 `config/`。
 
 ## 测试与 CI
 
-- workspace 单测/集成测试 444 项全过（gateway 114 / k8s 18 / collector 65 / ecat 组件）
+- workspace 单测/集成测试全量通过（gateway / k8s / collector / ecat 组件）
 - 端到端与安全验证：登录/注册、k8s 路由正误路径、认证绕过、JWT 伪造、限流 429、熔断 503、API Key 生命周期
 - 运行时验证：Consul 注册/注销、KV 热更新（阈值 3↔10 双向生效）、Jaeger span、Prometheus target up
 - workspace `cargo clippy --all-targets` 零警告；前端构建零警告（路由级代码拆分 + 供应商分包，vendor-antd 786.5kB / index 15.3kB）
-- CI（`.github/workflows/ci.yml`）四条流水线：workspace `cargo fmt --check` + `cargo check --workspace` + `cargo test --workspace`；`cargo clippy --workspace --all-targets -- -D warnings`；前端 `npm ci` + `npm run test` + `npm run build`；三个服务镜像 `docker build`（**仅构建不推送**，`gateway` / `k8s` / `collector`）+ `cargo build -p bench` 压测入口编译冒烟
+- CI（`.github/workflows/ci.yml`）四条流水线：workspace `cargo fmt --check` + `cargo check --workspace` + `cargo test --workspace`；`cargo clippy --workspace --all-targets -- -D warnings`；前端 `npm ci` + `npm run test` + `npm run build`；三个服务镜像 `docker build`（**仅构建不推送**，`gateway` / `k8s` / `collector`）+ `cargo build -p bench` 压测入口编译冒烟；`tauri` job 校验桌面端；`main` / `dev` 均触发 CI，`vX.Y.Z` tag 自动构建并推送三服务镜像到 GHCR
 
 ## 已知边界
 
@@ -303,6 +306,8 @@ cd frontend && npm install && npm run dev    # http://localhost:3000
 - **配置中心**：Consul KV 仅限 `config/superops` 前缀（越界 400）；Consul 不可达时 502
 - **集群注册持久化**：配置 `database.url` 时 k8s 集群注册落 MySQL 并在启动时 load 恢复；数据库连不上或未配置时降级纯内存（重启需重新添加，启动 WARN）
 - **服务间鉴权 / gRPC TLS**：`auth.token` 留空时 k8s-service 不校验调用凭据并 WARN（本地开发默认）；`tls.enabled` 默认 `false`（明文 gRPC）。生产需显式开启两者
+- **令牌类型**：access/refresh token 通过 `token_type` claim 隔离；旧版本签发的无类型 token 升级后需重新登录
+- **终端确认**：`terminal.require_confirm` 通过 WS 查询参数 `confirm=1` 显式确认，属客户端行为约束（非安全边界）；实际权限由 api:write 角色、录制与会话超时保障
 - **日志游标**：logtail 游标存 Redis；Redis 不可用或无 `lock.url` 时跳过游标（每轮全量采集并 WARN 降级），不影响落库
 - **OTLP 覆盖**：gateway HTTP 路径 + k8s gRPC + collector 调度均接入 OTLP span；录制旁路写入等非阻塞路径无 resource 字段（非阻塞项）
 - **多租户**：tenant 由客户端 `x-tenant-id` 头断言（无服务端租户目录）；头缺失回落 `default`，存在但畸形返回 400（严格模式）
@@ -315,6 +320,7 @@ cd frontend && npm install && npm run dev    # http://localhost:3000
 - **备份对象**：`storage:` 段未配置时 `/api/backups/objects` 返回空对象列表 + provider 占位（前端展示「未配置 S3/MinIO」提示）；S3/MinIO 为可选后端，不进 docker-compose
 - **MQ 多协议**：collector 消息后端优先级 `mqtt:` > `nats:` > `mq:`（Kafka）；MQ 初始化失败时审计消费与领域事件发布/消费禁用（WARN 降级，服务继续运行）
 - **etcd 注册**：`etcd:` 段未配置时 collector 回落 Consul 注册；etcd 端点不可达时注册失败仅告警，不阻断启动
+- **ClickHouse 数据保留**：自动建表默认 TTL 30 天（`ch.retention_days` 可配，0 关闭）；列类型由首批写入推断且不自动 ALTER，字段类型变更需手工迁移重建表
 
 ## 文档
 

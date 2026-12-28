@@ -2,7 +2,7 @@ import { ProTable } from '@ant-design/pro-components';
 import { Button, Select, Tag, message } from 'antd';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { alertApi, AlertRow, ticketApi } from '../../services/api';
+import { alertApi, AlertRow, ticketApi, alertSeverity } from '../../services/api';
 
 const LEVEL_COLOR: Record<string, string> = {
   CRIT: 'red', critical: 'red',
@@ -35,7 +35,7 @@ export default function AlertsPage() {
   const createTicket = useMutation({
     mutationFn: (r: AlertRow) => ticketApi.createTicket({
       title: r.title,
-      severity: r.level === 'critical' ? 'CRIT' : r.level === 'warning' ? 'WARN' : 'LOW',
+      severity: alertSeverity(r.level),
       source: 'alert',
       alert_title: r.title,
       description: r.message,

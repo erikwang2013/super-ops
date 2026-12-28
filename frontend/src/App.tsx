@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { ProLayout, PageContainer } from '@ant-design/pro-components';
-import { Routes, Route, useNavigate, useLocation, Link } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation, Link, Navigate } from 'react-router-dom';
+import { Button } from 'antd';
 import { DashboardOutlined, CloudServerOutlined, DatabaseOutlined, SettingOutlined } from '@ant-design/icons';
 import { useAuthStore } from './stores/auth';
 import LoginPage from './pages/login';
@@ -67,14 +68,21 @@ const menuData = [
 
 export default function App() {
   const nav = useNavigate(); const loc = useLocation();
+  const username = useAuthStore((s) => s.username);
   if (!useAuthStore((s) => s.isAuthenticated)) return <LoginPage />;
   return (
     <ProLayout title="SuperOps" logo={<SuperPet size={28} />} location={loc} menuDataRender={() => menuData}
       onMenuHeaderClick={() => nav('/dashboard')}
+      actionsRender={() => [
+        <span key="user" style={{ color: '#64748b' }}>{username}</span>,
+        <Button key="logout" type="link" onClick={() => useAuthStore.getState().logout()}>退出登录</Button>,
+      ]}
       menuItemRender={(item, dom) => <Link to={item.path || '/'}>{dom}</Link>}>
       <PageContainer>
         <Suspense fallback={<div style={{ padding: 48, textAlign: 'center', color: '#94a3b8' }}>加载中…</div>}>
         <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/k8s/clusters" element={<ClustersPage />} />
           <Route path="/k8s/clusters/:id" element={<ClusterDetail />} />

@@ -15,6 +15,7 @@ fn config_with_optional_auth() {
     .unwrap();
     let client = ClickhouseClient::from_config(cfg).unwrap();
     assert!(client.username.is_some());
+    assert_eq!(client.retention_days, DEFAULT_RETENTION_DAYS);
 }
 
 #[test]
@@ -37,11 +38,19 @@ fn build_create_table_sql() {
         "cpu",
         &["host".to_string()],
         &[("usage".to_string(), "Float64")],
+        30,
     );
     assert_eq!(
         sql,
-        "CREATE TABLE IF NOT EXISTS `cpu` (`host` String, `usage` Float64, `timestamp` Int64 DEFAULT 0) ENGINE = MergeTree ORDER BY timestamp"
+        "CREATE TABLE IF NOT EXISTS `cpu` (`host` String, `usage` Float64, `timestamp` Int64 DEFAULT 0) ENGINE = MergeTree ORDER BY timestamp TTL toDateTime(timestamp) + INTERVAL 30 DAY DELETE"
     );
+    let no_ttl = build_create_table(
+        "cpu",
+        &["host".to_string()],
+        &[("usage".to_string(), "Float64")],
+        0,
+    );
+    assert!(!no_ttl.contains("TTL"));
 }
 
 #[test]

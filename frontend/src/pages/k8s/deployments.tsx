@@ -71,7 +71,7 @@ export default function DeploymentsPage({ clusterId: fixed }: { clusterId?: stri
           <Button size="small" type="link" danger onClick={() => confirmDelete(d)}>删除</Button>
         </Space>
       ) },
-    ]} dataSource={data?.deployments || []} loading={isLoading} rowKey="name" search={false} headerTitle={`Deployments（集群 ${clusterId}）`} />
+    ]} dataSource={data?.deployments || []} loading={isLoading} rowKey={(r) => `${r.namespace}/${r.name}`} search={false} headerTitle={`Deployments（集群 ${clusterId}）`} />
     <Modal title={scaleTarget ? `扩容/缩容 ${scaleTarget.namespace}/${scaleTarget.name}` : '扩容/缩容'} open={scaleOpen}
       onCancel={() => setScaleOpen(false)} onOk={() => form.submit()} confirmLoading={op.isPending}>
       <Form form={form} layout="vertical" onFinish={(v: { replicas: number }) => {

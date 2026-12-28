@@ -1,5 +1,5 @@
 import { StatisticCard } from '@ant-design/pro-components';
-import { Row, Col, Card, List } from 'antd';
+import { Row, Col, Card, List, Alert } from 'antd';
 import { CloudServerOutlined, ContainerOutlined, GithubOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { alertApi, cmdbApi } from '../services/api';
@@ -8,25 +8,32 @@ import SuperPet, { type PetState } from '../components/super-pet';
 
 // 超猫状态 ← 后端熔断器 / 告警级别：CRIT* → alert，WARN* → degraded（见 docs/images/pet-states.svg）
 const PET_TEXT: Record<PetState, string> = { ok: '一切正常', degraded: '降级运行', alert: '熔断 / 严重告警' };
+const dash = (loading: boolean, error: boolean, value: string | number) => (loading || error ? '—' : value);
 
 export default function Dashboard() {
-  const { data: clustersData } = useQuery({ queryKey: ['k8s-clusters'], queryFn: () => k8sApi.listClusters() });
-  const { data: aggregateData } = useQuery({ queryKey: ['k8s-aggregate'], queryFn: () => k8sApi.aggregate() });
-  const { data: statsData } = useQuery({ queryKey: ['cmdb-stats'], queryFn: () => cmdbApi.getCmdbStats() });
-  const { data: alertsData } = useQuery({ queryKey: ['alerts'], queryFn: () => alertApi.listAlerts() });
-  const { data: acksData } = useQuery({ queryKey: ['alert-acks'], queryFn: () => alertApi.listAcks() });
+  const clustersQ = useQuery({ queryKey: ['k8s-clusters'], queryFn: () => k8sApi.listClusters() });
+  const aggregateQ = useQuery({ queryKey: ['k8s-aggregate'], queryFn: () => k8sApi.aggregate() });
+  const statsQ = useQuery({ queryKey: ['cmdb-stats'], queryFn: () => cmdbApi.getCmdbStats() });
+  const alertsQ = useQuery({ queryKey: ['alerts'], queryFn: () => alertApi.listAlerts() });
+  const acksQ = useQuery({ queryKey: ['alert-acks'], queryFn: () => alertApi.listAcks() });
+  const { data: clustersData } = clustersQ;
+  const { data: aggregateData } = aggregateQ;
+  const { data: statsData } = statsQ;
+  const { data: alertsData } = alertsQ;
+  const { data: acksData } = acksQ;
+  const anyError = [clustersQ, aggregateQ, statsQ, alertsQ, acksQ].some((q) => q.isError);
   const unacked = (alertsData?.alerts || []).filter((a) => !(acksData?.ids || []).includes(a.id));
   const petState: PetState = unacked.some((a) => a.level.toUpperCase().startsWith('CRIT'))
     ? 'alert' : unacked.length ? 'degraded' : 'ok';
   const totals = aggregateData?.totals;
   return (
     <div>
+      {anyError && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="部分仪表盘数据加载失败，请检查后端服务" />}
       <Row gutter={[16, 16]}>
-        <Col span={6}><StatisticCard statistic={{ title: 'K8s 集群', value: totals?.clusters ?? clustersData?.clusters.length ?? 0, icon: <CloudServerOutlined /> }} /></Col>
-        <Col span={6}><StatisticCard statistic={{ title: 'Docker 主机', value: statsData?.hosts || 0, icon: <ContainerOutlined /> }} /></Col>
-        {/* Pipeline 暂以 CMDB app 类资产数为口径，待审批流接入后替换 */}
-        <Col span={6}><StatisticCard statistic={{ title: 'Pipeline', value: statsData?.app || 0, icon: <GithubOutlined /> }} /></Col>
-        <Col span={6}><StatisticCard statistic={{ title: '活跃告警', value: unacked.length, icon: <WarningOutlined /> }} /></Col>
+        <Col span={6}><StatisticCard statistic={{ title: 'K8s 集群', value: dash(clustersQ.isLoading, clustersQ.isError && aggregateQ.isError, totals?.clusters ?? clustersData?.clusters.length ?? 0), icon: <CloudServerOutlined /> }} /></Col>
+        <Col span={6}><StatisticCard statistic={{ title: 'CMDB 主机', value: dash(statsQ.isLoading, statsQ.isError, statsData?.hosts || 0), icon: <ContainerOutlined /> }} /></Col>
+        <Col span={6}><StatisticCard statistic={{ title: 'CMDB 应用资产', value: dash(statsQ.isLoading, statsQ.isError, statsData?.app || 0), icon: <GithubOutlined /> }} /></Col>
+        <Col span={6}><StatisticCard statistic={{ title: '活跃告警', value: dash(alertsQ.isLoading || acksQ.isLoading, alertsQ.isError || acksQ.isError, unacked.length), icon: <WarningOutlined /> }} /></Col>
       </Row>
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col span={12}><Card title="集群健康">

@@ -12,6 +12,7 @@ pub struct User {
     pub role: String,
     // 与 init.sql 的 tenant_id 列保持一致（注册流程无租户上下文，恒为 "default"）
     pub tenant_id: String,
+    pub status: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow)]
@@ -55,7 +56,7 @@ impl UserStore {
 
     pub async fn find_by_username(&self, username: &str) -> Result<Option<User>> {
         Ok(sqlx::query_as::<_, User>(
-            "SELECT id, username, email, password_hash, role, tenant_id FROM users WHERE username = ?",
+            "SELECT id, username, email, password_hash, role, tenant_id, status FROM users WHERE username = ?",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -70,10 +71,12 @@ impl UserStore {
     }
 
     pub async fn find_role(&self, id: &str) -> Result<Option<String>> {
-        Ok(sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?)
+        Ok(
+            sqlx::query_scalar("SELECT role FROM users WHERE id = ? AND status = 'enabled'")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
     }
 
     pub async fn create(
@@ -101,6 +104,7 @@ impl UserStore {
             password_hash: password_hash.to_string(),
             role: role.to_string(),
             tenant_id: "default".to_string(),
+            status: "enabled".to_string(),
         })
     }
 }

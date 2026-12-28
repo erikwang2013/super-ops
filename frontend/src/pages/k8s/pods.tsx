@@ -19,7 +19,7 @@ export default function PodsPage({ clusterId: fixed }: { clusterId?: string }) {
       { title: '状态', dataIndex: 'status' }, { title: '节点', dataIndex: 'node' },
       { title: '重启', dataIndex: 'restarts' }, { title: '运行时间', dataIndex: 'age' },
       { title: '操作', render: (_, row) => <Button type="link" onClick={() => setLogPod(row)}>日志</Button> },
-    ]} dataSource={data?.pods || []} loading={isLoading} rowKey="name" search={false} headerTitle={`Pods（集群 ${clusterId}）`} />
+    ]} dataSource={data?.pods || []} loading={isLoading} rowKey={(r) => `${r.namespace}/${r.name}`} search={false} headerTitle={`Pods（集群 ${clusterId}）`} />
     <Drawer title={logPod ? `${logPod.namespace}/${logPod.name} 日志` : '日志'} open={!!logPod} onClose={() => setLogPod(null)} width={720} destroyOnClose>
       {logPod && <PodLogs clusterId={clusterId} namespace={logPod.namespace} podName={logPod.name} />}
     </Drawer>

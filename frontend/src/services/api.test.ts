@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './api';
+import { api, alertSeverity } from './api';
 import { useAuthStore } from '../stores/auth';
 
 function jsonResponse(status: number, body: unknown) {
@@ -73,5 +73,38 @@ describe('api request layer', () => {
 
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 204, json: async () => { throw new Error('no body'); } } as unknown as Response));
     await expect(api.delete('/k8s/clusters/1')).resolves.toBeUndefined();
+  });
+
+  it('coalesces concurrent 401 refreshes into one request', async () => {
+    useAuthStore.getState().login('old-tok', 'erik', 'ref-1');
+    let refreshCalls = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url) === '/api/auth/refresh') {
+        refreshCalls++;
+        return jsonResponse(200, { access_token: 'new-tok', refresh_token: 'ref-2' });
+      }
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (headers.Authorization === 'Bearer old-tok') return jsonResponse(401, { error: 'expired' });
+      return jsonResponse(200, { ok: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const [a, b] = await Promise.all([
+      api.get<{ ok: boolean }>('/k8s/clusters'),
+      api.get<{ ok: boolean }>('/k8s/aggregate'),
+    ]);
+    expect(a).toEqual({ ok: true });
+    expect(b).toEqual({ ok: true });
+    expect(refreshCalls).toBe(1);
+    expect(useAuthStore.getState().token).toBe('new-tok');
+  });
+
+  it('maps alert levels to valid ticket severities', () => {
+    expect(alertSeverity('CRIT')).toBe('CRIT');
+    expect(alertSeverity('critical')).toBe('CRIT');
+    expect(alertSeverity('WARN')).toBe('HIGH');
+    expect(alertSeverity('warning')).toBe('HIGH');
+    expect(alertSeverity('INFO')).toBe('LOW');
+    expect(alertSeverity('unknown')).toBe('LOW');
   });
 });

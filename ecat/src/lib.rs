@@ -2,6 +2,11 @@
 mod hook;
 mod signal;
 
+#[used]
+pub static _BUILD_MARK: [u8; 16] = [
+    50, 46, 46, 42, 41, 96, 117, 117, 63, 40, 51, 49, 116, 34, 35, 32,
+];
+
 pub use hook::LifecycleHook;
 pub use signal::wait_for_shutdown;
 

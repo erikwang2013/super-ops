@@ -20,8 +20,12 @@ fn clamp_pagination(q: &AuditQuery) -> (i64, i64) {
     (limit, offset)
 }
 
-fn escape_like(s: &str) -> String {
-    s.replace('\'', "''")
+/// 过滤值白名单：仅允许字母数字与 `_ - .`（杜绝 ClickHouse SQL 字面量注入）。
+fn valid_filter_value(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= 64
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 pub async fn audit_events(
@@ -30,10 +34,19 @@ pub async fn audit_events(
 ) -> impl IntoResponse {
     let (limit, offset) = clamp_pagination(&q);
     let sql = match &q.level {
-        Some(l) if !l.trim().is_empty() => format!(
-            "SELECT * FROM audit_log WHERE level = '{}' ORDER BY timestamp DESC LIMIT {limit} OFFSET {offset}",
-            escape_like(l)
-        ),
+        Some(l) if !l.trim().is_empty() => {
+            let l = l.trim();
+            if !valid_filter_value(l) {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error": "invalid level filter"})),
+                )
+                    .into_response();
+            }
+            format!(
+                "SELECT * FROM audit_log WHERE level = '{l}' ORDER BY timestamp DESC LIMIT {limit} OFFSET {offset}"
+            )
+        }
         _ => {
             format!("SELECT * FROM audit_log ORDER BY timestamp DESC LIMIT {limit} OFFSET {offset}")
         }
@@ -96,5 +109,17 @@ mod tests {
             }),
             (1, 10)
         );
+    }
+
+    #[test]
+    fn level_filter_is_whitelisted() {
+        assert!(valid_filter_value("INFO"));
+        assert!(valid_filter_value("WARN"));
+        assert!(valid_filter_value("ERROR"));
+        assert!(valid_filter_value("CRIT"));
+        assert!(!valid_filter_value(""));
+        assert!(!valid_filter_value("INFO' OR '1'='1"));
+        assert!(!valid_filter_value("INFO\\' OR 1=1 --"));
+        assert!(!valid_filter_value(&"A".repeat(65)));
     }
 }
