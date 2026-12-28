@@ -66,11 +66,11 @@ exclude = ["frontend/src-tauri"]
 resolver = "2"
 
 [workspace.package]
-version = "1.9.2"
+version = "1.9.3"
 edition = "2024"
-license = "Apache-2.0"
-repository = "https://github.com/erik/e-cat"
-documentation = "https://docs.rs/e-cat"
+license = "LicenseRef-Proprietary"
+repository = "https://github.com/erikwang2013/super-ops"
+documentation = "https://github.com/erikwang2013/super-ops#readme"
 
 
 [workspace.dependencies]

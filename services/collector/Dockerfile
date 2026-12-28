@@ -17,5 +17,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends default-mysql-c
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /build/target/release/superops-collector /usr/local/bin/superops-collector
 USER superops
+EXPOSE 9102
 ENV COLLECTOR_CONFIG=/etc/superops/collector.yaml
 CMD ["superops-collector"]

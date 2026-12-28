@@ -9,23 +9,37 @@ class ApiError extends Error {
   }
 }
 
-async function tryRefresh(): Promise<boolean> {
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function doRefresh(): Promise<boolean> {
   const { refreshToken, username } = useAuthStore.getState();
   if (!refreshToken) return false;
-  const response = await fetch(`${BASE_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  if (!response.ok) return false;
-  const body = await response.json().catch(() => ({}));
-  if (!body.access_token) return false;
-  useAuthStore.getState().login(
-    body.access_token,
-    username || '',
-    body.refresh_token || refreshToken,
-  );
-  return true;
+  try {
+    const response = await fetch(`${BASE_URL}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!response.ok) return false;
+    const body = await response.json().catch(() => ({}));
+    if (!body.access_token) return false;
+    useAuthStore.getState().login(
+      body.access_token,
+      username || '',
+      body.refresh_token || refreshToken,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// 并发 401 共享同一次 refresh：refresh token 轮换后旧 token 立即作废，不能并发重放
+function tryRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = doRefresh().finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
 }
 
 async function request<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
@@ -153,6 +167,15 @@ export const scriptApi = {
 };
 
 export interface AlertRow { id: number; level: string; title: string; message: string; }
+
+// 告警级别（后端大写 CRIT/WARN/INFO，也兼容全称）→ 工单合法级别 LOW/MEDIUM/HIGH/CRIT
+export function alertSeverity(level: string): 'LOW' | 'MEDIUM' | 'HIGH' | 'CRIT' {
+  const l = level.toUpperCase();
+  if (l.startsWith('CRIT')) return 'CRIT';
+  if (l.startsWith('WARN')) return 'HIGH';
+  if (l.startsWith('INFO')) return 'LOW';
+  return 'LOW';
+}
 
 export const alertApi = {
   listAlerts: (level?: string) =>

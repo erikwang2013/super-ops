@@ -25,3 +25,7 @@ spec:
       port: 9091
       targetPort: 9091
       appProtocol: grpc
+    - name: metrics
+      port: 9101
+      targetPort: 9101
+      appProtocol: http

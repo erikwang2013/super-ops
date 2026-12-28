@@ -37,6 +37,8 @@ rate_limit:
 ch:
   base_url: "http://localhost:8124"
   database: "superops"
+  # 自动建表数据保留天数（TTL，0 = 不删除；默认 30）
+  retention_days: 30
 
 mq:
   brokers: "localhost:9092"

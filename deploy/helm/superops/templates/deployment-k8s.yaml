@@ -11,19 +11,47 @@ spec:
     metadata:
       labels:
         app: superops-k8s
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       containers:
         - name: k8s
           image: "{{ .Values.image.repository }}/k8s:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: K8S_CONFIG
+              value: /etc/superops/k8s-service.yaml
+{{ range .Values.extraEnv }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+{{ end }}
+{{ if .Values.existingSecret }}
           envFrom:
-            - configMapRef:
-                name: superops-config
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+{{ end }}
           ports:
             - containerPort: 9091
+              name: grpc
+            - containerPort: 9101
+              name: metrics
+          volumeMounts:
+            - name: config
+              mountPath: /etc/superops
+              readOnly: true
           livenessProbe:
-            tcpSocket:
-              port: 9091
+            httpGet:
+              path: /health
+              port: 9101
           readinessProbe:
-            tcpSocket:
-              port: 9091
+            httpGet:
+              path: /ready
+              port: 9101
+          resources:
+            {{ toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{ toYaml .Values.containerSecurityContext | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: superops-config

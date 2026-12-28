@@ -1,13 +1,43 @@
-# 默认 GHCR；生产用 --set image.repository / image.tag 覆盖。本 chart 不构建、不推送镜像。
+# 默认 GHCR；生产用 --set image.repository / image.tag 覆盖。
+# 发布 tag 由 CI 的 images job 推送到 ghcr.io/<owner>/super-ops/{gateway,k8s,collector}:<version>。
 image:
   repository: ghcr.io/erikwang2013/super-ops
-  tag: "1.9.2"
+  tag: "1.9.3"
   pullPolicy: IfNotPresent
 replicas:
   gateway: 1
   k8s: 1
   collector: 1
-# 覆盖 configmap 的额外键值；密码仅经 env / Secret 注入，不落 configmap。
-# 键名须为服务实际读取的 env 名：GATEWAY_CONFIG / K8S_CONFIG / COLLECTOR_CONFIG，
-# 值即对应 YAML 文本（示例见 config/ 下 gateway.yaml、k8s-service.yaml、collector.yaml）。
+# 配置文件内容：key = 挂载到 /etc/superops/<key> 的文件名，value = YAML 文本。
+# 服务读取固定路径（gateway.yaml / k8s-service.yaml / collector.yaml），
+# 示例见仓库 config/ 下对应文件；三个 key 均需提供，Pod 才能启动。
 config: {}
+  # gateway.yaml: |
+  #   server:
+  #     http_port: 8080
+  #   ...
+  # k8s-service.yaml: |
+  #   server:
+  #     grpc_port: 9091
+  #   ...
+  # collector.yaml: |
+  #   ch:
+  #     base_url: "http://clickhouse:8123"
+  #   ...
+# 额外非敏感环境变量（如 RUST_LOG）
+extraEnv: []
+  # - name: RUST_LOG
+  #   value: info
+# 敏感环境变量（SUPEROPS_JWT_SECRET / SUPEROPS_MASTER_KEY / 数据库密码等）请放在已有 Secret 中，
+# 通过 envFrom.secretRef 注入；chart 不创建也不内联 Secret。
+existingSecret: ""
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+containerSecurityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false

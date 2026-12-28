@@ -13,6 +13,7 @@ async fn collect_once_with_unreachable_k8s_returns_error() {
             username: None,
             password: None,
             tls: None,
+            retention_days: 30,
         },
         mq: KafkaConfig {
             brokers: "localhost:9092".into(),

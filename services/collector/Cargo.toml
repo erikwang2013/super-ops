@@ -24,6 +24,8 @@ ecat-data-elasticsearch = { path = "../../ecat-data-elasticsearch" }
 ecat-data-opensearch = { path = "../../ecat-data-opensearch" }
 ecat-scheduler = { path = "../../ecat-scheduler" }
 ecat-tracing-otlp = { path = "../../ecat-tracing-otlp" }
+ecat-metrics = { path = "../../ecat-metrics" }
+axum.workspace = true
 tonic.workspace = true
 tokio.workspace = true
 tower.workspace = true

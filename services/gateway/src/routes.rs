@@ -397,6 +397,9 @@ pub async fn app(
             axum::routing::get(crate::secrets_api::get_secret)
                 .delete(crate::secrets_api::delete_secret),
         )
+        .layer(middleware::from_fn(move |req, next| {
+            require_role("ops:secrets", req, next)
+        }))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth_middleware,

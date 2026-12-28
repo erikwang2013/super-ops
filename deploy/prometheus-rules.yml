@@ -1,0 +1,11 @@
+groups:
+  - name: superops
+    rules:
+      - alert: SuperOpsTargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SuperOps target down: {{ $labels.job }}"
+          description: "Prometheus 无法抓取 {{ $labels.instance }}（job={{ $labels.job }}）超过 2 分钟"

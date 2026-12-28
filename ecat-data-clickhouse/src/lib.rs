@@ -15,11 +15,20 @@ pub struct ClickhouseConfig {
     pub password: Option<String>,
     #[serde(default)]
     pub tls: Option<TlsClientConfig>,
+    /// 自动建表的数据保留天数（0 = 不设置 TTL；默认 30）
+    #[serde(default = "default_retention_days")]
+    pub retention_days: u32,
 }
 
 fn default_database() -> String {
     "default".into()
 }
+
+fn default_retention_days() -> u32 {
+    DEFAULT_RETENTION_DAYS
+}
+
+pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 
 pub struct ClickhouseClient {
     client: reqwest::Client,
@@ -27,6 +36,7 @@ pub struct ClickhouseClient {
     database: String,
     username: Option<String>,
     password: Option<String>,
+    retention_days: u32,
     // 建表缓存：每 client 一份，避免跨 client/database 误跳过建表；
     // CREATE IF NOT EXISTS 本身幂等，这里只是省一次建表往返。
     created: std::sync::Mutex<std::collections::HashSet<String>>,
@@ -40,6 +50,7 @@ impl ClickhouseClient {
             database: database.into(),
             username: None,
             password: None,
+            retention_days: DEFAULT_RETENTION_DAYS,
             created: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -56,6 +67,7 @@ impl ClickhouseClient {
             database: database.into(),
             username: Some(username.into()),
             password: Some(password.into()),
+            retention_days: DEFAULT_RETENTION_DAYS,
             created: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -69,6 +81,7 @@ impl ClickhouseClient {
             database: cfg.database,
             username: cfg.username,
             password: cfg.password,
+            retention_days: cfg.retention_days,
             created: std::sync::Mutex::new(std::collections::HashSet::new()),
         })
     }
@@ -122,6 +135,7 @@ fn build_create_table(
     measurement: &str,
     tag_keys: &[String],
     field_cols: &[(String, &'static str)],
+    retention_days: u32,
 ) -> String {
     let mut cols: Vec<String> = tag_keys
         .iter()
@@ -133,8 +147,13 @@ fn build_create_table(
             .map(|(k, ty)| format!("{} {ty}", quote_ident(k))),
     );
     cols.push("`timestamp` Int64 DEFAULT 0".into());
+    let ttl = if retention_days > 0 {
+        format!(" TTL toDateTime(timestamp) + INTERVAL {retention_days} DAY DELETE")
+    } else {
+        String::new()
+    };
     format!(
-        "CREATE TABLE IF NOT EXISTS {} ({}) ENGINE = MergeTree ORDER BY timestamp",
+        "CREATE TABLE IF NOT EXISTS {} ({}) ENGINE = MergeTree ORDER BY timestamp{ttl}",
         quote_ident(measurement),
         cols.join(", ")
     )
@@ -292,7 +311,12 @@ impl TsdbClient for ClickhouseClient {
                 if created.contains(&measurement) {
                     None
                 } else {
-                    Some(build_create_table(&measurement, &tag_keys, &field_cols))
+                    Some(build_create_table(
+                        &measurement,
+                        &tag_keys,
+                        &field_cols,
+                        self.retention_days,
+                    ))
                 }
             };
             if let Some(create) = create {

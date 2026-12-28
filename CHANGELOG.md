@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.9.3] — 2026-12-28 — 安全 / 交互 / 部署 / 测试修复
+
+### Security
+- 保险库 `/api/secrets` 增加 `require_role("ops:secrets")`（仅 admin 可读写）
+- 登录校验用户 `status`；refresh 从数据库实时读取角色并拒绝禁用用户；API Key 角色查询仅匹配 enabled 用户
+- access / refresh token 增加 `token_type` claim 并双向校验（refresh token 不可作 API Bearer）
+- WAF `skip_paths` 改为精确路径匹配且始终扫描 headers，`/api/k8s/clusters/*` 子路由恢复扫描
+- 审计 / 领域事件过滤值白名单校验，移除 SQL 字面量拼接
+- 前端 token 仅存内存；登出正确提交 `refresh_token`；WebSocket 改用 `Sec-WebSocket-Protocol` 子协议传 token
+
+### Fixed / UX
+- 登录后 `/` 重定向 `/dashboard` 并补 404 兜底；顶栏显示用户名与退出登录；登录页支持注册
+- 并发 401 刷新 single-flight；告警建单级别映射修复；审计列 / 筛选、仪表盘口径与加载错误态、Grafana 同源校验
+- 终端集群下拉选择与连接状态提示；Pods / Deployments rowKey 改为 `namespace/name`
+- 移除 `docs/coin`、`ecat-deploy`、`config/databases.example.yaml` 遗留；Cargo `license` / `repository` 与项目一致；Tauri 版本对齐 1.9.2
+
+### Ops
+- Helm：配置文件按文件名挂载到 `/etc/superops`，支持 `existingSecret` / `extraEnv` / `checksum/config` / resources / securityContext 与 collector、k8s HTTP 探针
+- k8s / collector 新增 `:9101` / `:9102` metrics + health 端点；compose 增加 Grafana / Alertmanager / 告警规则并钉住镜像 tag
+- `deploy/init.sql` 改为最终结构可重复执行；ClickHouse 自动建表默认 TTL 30 天（`ch.retention_days` 可配）
+- CI：`main` / `dev` 触发、tag 构建并推送 GHCR、镜像 matrix 并行、permissions / concurrency / 超时、Actions 钉 SHA、新增 Tauri check
+
+### Tests
+- 前端新增 single-flight 刷新、登出请求体、无 localStorage、告警级别映射用例（11 项）
+- Rust 新增 token 类型、WS 子协议解析、WAF 精确跳过、过滤白名单、ClickHouse TTL 等单测
+
 ## [1.9.2] — 2026-09-26 — CI 工具链钉版 1.98.1 + README.en.md 功能表补齐至 parity
 
 ### Changed

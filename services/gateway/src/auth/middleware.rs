@@ -2,7 +2,7 @@ use axum::{
     Json,
     body::Body,
     extract::State,
-    http::{Request, StatusCode},
+    http::{HeaderMap, Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -11,6 +11,41 @@ use serde_json::json;
 
 use crate::AppState;
 use crate::config::AuthConfig;
+
+pub const TOKEN_TYPE_ACCESS: &str = "access";
+pub const TOKEN_TYPE_REFRESH: &str = "refresh";
+/// WebSocket 浏览器无法自定义 Authorization 头：客户端在子协议列表里传
+/// `["superops-auth", <jwt>]`，服务端仅回显 `superops-auth`，避免 token 出现在 URL/访问日志。
+pub const WS_AUTH_PROTOCOL: &str = "superops-auth";
+
+pub fn claims_token_type(claims: &AuthClaims) -> Option<&str> {
+    claims.extra.get("token_type").and_then(|v| v.as_str())
+}
+
+pub fn is_access_token(claims: &AuthClaims) -> bool {
+    claims_token_type(claims) == Some(TOKEN_TYPE_ACCESS)
+}
+
+pub fn is_refresh_token(claims: &AuthClaims) -> bool {
+    claims_token_type(claims) == Some(TOKEN_TYPE_REFRESH)
+}
+
+/// 从 `Sec-WebSocket-Protocol` 头中提取 `superops-auth, <token>` 的 token。
+fn token_from_ws_protocol(headers: &HeaderMap) -> Option<String> {
+    let mut expect_token = false;
+    for value in headers.get_all("sec-websocket-protocol") {
+        let Ok(s) = value.to_str() else { continue };
+        for part in s.split(',').map(str::trim) {
+            if expect_token && !part.is_empty() {
+                return Some(part.to_string());
+            }
+            if part == WS_AUTH_PROTOCOL {
+                expect_token = true;
+            }
+        }
+    }
+    None
+}
 
 #[derive(Clone)]
 pub struct AuthState {
@@ -22,13 +57,35 @@ impl AuthState {
         Self { config }
     }
 
-    /// 签发 JWT：委托框架 ecat-auth 的 HS256 签发（sub + username 附加 claim + role + jti）。
+    /// 签发 access token（HS256，带 `token_type=access` claim）。
     pub fn create_token(
         &self,
         user_id: &str,
         username: &str,
         role: Option<&str>,
         ttl: u64,
+    ) -> Result<String, ecat_auth::JwtAuthError> {
+        self.create_typed_token(user_id, username, role, ttl, TOKEN_TYPE_ACCESS)
+    }
+
+    /// 签发 refresh token（带 `token_type=refresh` claim，只能用于 /api/auth/refresh 与 logout）。
+    pub fn create_refresh_token(
+        &self,
+        user_id: &str,
+        username: &str,
+        role: Option<&str>,
+        ttl: u64,
+    ) -> Result<String, ecat_auth::JwtAuthError> {
+        self.create_typed_token(user_id, username, role, ttl, TOKEN_TYPE_REFRESH)
+    }
+
+    fn create_typed_token(
+        &self,
+        user_id: &str,
+        username: &str,
+        role: Option<&str>,
+        ttl: u64,
+        token_type: &str,
     ) -> Result<String, ecat_auth::JwtAuthError> {
         let claims = AuthClaims {
             sub: user_id.to_string(),
@@ -43,6 +100,10 @@ impl AuthState {
                 (
                     "jti".to_string(),
                     serde_json::Value::String(uuid::Uuid::new_v4().to_string()),
+                ),
+                (
+                    "token_type".to_string(),
+                    serde_json::Value::String(token_type.to_string()),
                 ),
             ]
             .into_iter()
@@ -104,9 +165,10 @@ pub async fn auth_middleware(
     }
     let token = extract_bearer(req.headers(), axum::http::header::AUTHORIZATION.as_str())
         .filter(|t| !t.is_empty())
+        .or_else(|| token_from_ws_protocol(req.headers()))
         .or_else(|| {
-            // 浏览器 WebSocket 无法自定义 Authorization header，回退到 query token。
-            // JWT 是 base64url 字符集（无 '+','/'），可直接用于 query。
+            // 兼容旧客户端 / 自动化：浏览器 WebSocket 优先用 Sec-WebSocket-Protocol 传 token，
+            // query token 仅保留作兼容回退（会告警）。
             tracing::warn!("auth via query token — tokens in URLs can leak through logs");
             extract_query_param(req.uri().query(), "token")
         });
@@ -126,6 +188,15 @@ pub async fn auth_middleware(
         )
             .into_response()
     })?;
+    // refresh token 不能当 API Bearer 使用（access/refresh 凭据类型隔离）
+    if !is_access_token(&claims) {
+        tracing::warn!("auth rejected: non-access token used as bearer");
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error": "invalid or expired token"})),
+        )
+            .into_response());
+    }
 
     req.extensions_mut().insert(claims);
     Ok(next.run(req).await)
@@ -187,6 +258,37 @@ mod tests {
             claims.extra.get("username").and_then(|v| v.as_str()),
             Some("erik")
         );
+        assert!(is_access_token(&claims));
+        assert!(!is_refresh_token(&claims));
+    }
+
+    #[test]
+    fn refresh_token_has_distinct_type() {
+        let state = test_state();
+        let token = state
+            .create_refresh_token("u1", "erik", Some("admin"), 86400)
+            .unwrap();
+        let claims = state.verify_token(&token).unwrap();
+        assert!(is_refresh_token(&claims));
+        assert!(!is_access_token(&claims));
+    }
+
+    #[test]
+    fn ws_protocol_extracts_token() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "sec-websocket-protocol",
+            "superops-auth, eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.sig"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            token_from_ws_protocol(&headers).as_deref(),
+            Some("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.sig")
+        );
+        let mut other = HeaderMap::new();
+        other.insert("sec-websocket-protocol", "other-proto".parse().unwrap());
+        assert_eq!(token_from_ws_protocol(&other), None);
     }
 
     #[test]
@@ -236,6 +338,10 @@ mod tests {
         assert!(has_permission("operator", "ops:audit"));
         assert!(has_permission("operator", "ops:cmdb"));
         assert!(has_permission("operator", "ops:scripts"));
+        // 保险库仅 admin 可访问
+        assert!(has_permission("admin", "ops:secrets"));
+        assert!(!has_permission("operator", "ops:secrets"));
+        assert!(!has_permission("viewer", "ops:secrets"));
     }
 
     #[tokio::test]

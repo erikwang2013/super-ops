@@ -3,6 +3,8 @@ ch:
   database: "superops"
   username: "superops"
   password: "superops"
+  # 自动建表数据保留天数（TTL，0 = 不删除；默认 30）
+  retention_days: 30
 mq:
   brokers: "localhost:9092"
   group_id: "superops-collector"

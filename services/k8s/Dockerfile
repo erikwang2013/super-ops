@@ -14,6 +14,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && useradd -m -u 10001 superops
 COPY --from=builder /build/target/release/superops-k8s /usr/local/bin/superops-k8s
 USER superops
-EXPOSE 9091
+EXPOSE 9091 9101
 ENV K8S_CONFIG=/etc/superops/k8s-service.yaml
 CMD ["superops-k8s"]

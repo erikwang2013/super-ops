@@ -11,11 +11,45 @@ spec:
     metadata:
       labels:
         app: superops-collector
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       containers:
         - name: collector
           image: "{{ .Values.image.repository }}/collector:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: COLLECTOR_CONFIG
+              value: /etc/superops/collector.yaml
+{{ range .Values.extraEnv }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+{{ end }}
+{{ if .Values.existingSecret }}
           envFrom:
-            - configMapRef:
-                name: superops-config
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+{{ end }}
+          ports:
+            - containerPort: 9102
+              name: metrics
+          volumeMounts:
+            - name: config
+              mountPath: /etc/superops
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 9102
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 9102
+          resources:
+            {{ toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{ toYaml .Values.containerSecurityContext | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: superops-config

@@ -1,4 +1,5 @@
 use crate::AppState;
+use crate::auth::middleware::is_refresh_token;
 use axum::{
     Json,
     extract::{Path, State},
@@ -72,7 +73,9 @@ pub async fn login(
     else {
         return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
     };
-    if !bcrypt::verify(&req.password, &user.password_hash).unwrap_or(false) {
+    if !bcrypt::verify(&req.password, &user.password_hash).unwrap_or(false)
+        || user.status != "enabled"
+    {
         return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
     }
     let ttl = state.auth.config.access_token_ttl;
@@ -82,7 +85,7 @@ pub async fn login(
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue token"))?;
     let refresh = state
         .auth
-        .create_token(
+        .create_refresh_token(
             &user.id,
             &user.username,
             Some(&user.role),
@@ -139,9 +142,18 @@ pub async fn register(
                 .auth
                 .create_token(&user.id, &user.username, Some(&user.role), ttl)
                 .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue token"))?;
+            let refresh = state
+                .auth
+                .create_refresh_token(
+                    &user.id,
+                    &user.username,
+                    Some(&user.role),
+                    state.auth.config.refresh_token_ttl,
+                )
+                .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue token"))?;
             Ok(Json(TokenResponse {
                 access_token: access,
-                refresh_token: String::new(),
+                refresh_token: refresh,
                 expires_in: ttl,
             }))
         }
@@ -228,6 +240,9 @@ pub async fn refresh(
         .auth
         .verify_token(&req.refresh_token)
         .map_err(|_| err(StatusCode::UNAUTHORIZED, "invalid or expired refresh token"))?;
+    if !is_refresh_token(&claims) {
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid refresh token"));
+    }
     let Some(jti) = claims_jti(&claims) else {
         return Err(err(StatusCode::UNAUTHORIZED, "invalid refresh token"));
     };
@@ -241,7 +256,17 @@ pub async fn refresh(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let role = claims.role.clone();
+    // 角色与账号状态从数据库实时读取：禁用用户不能再续期，降权立即生效
+    let role = match state.user_store.find_role(&sub).await {
+        Ok(Some(role)) => role,
+        Ok(None) => return Err(err(StatusCode::UNAUTHORIZED, "user disabled or not found")),
+        Err(_) => {
+            return Err(err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "failed to load user",
+            ));
+        }
+    };
 
     // 轮换：旧 refresh 立即作废（jti 入黑名单），防止重放
     state
@@ -252,14 +277,14 @@ pub async fn refresh(
     let ttl = state.auth.config.access_token_ttl;
     let access = state
         .auth
-        .create_token(&sub, &username, role.as_deref(), ttl)
+        .create_token(&sub, &username, Some(&role), ttl)
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue token"))?;
     let refresh = state
         .auth
-        .create_token(
+        .create_refresh_token(
             &sub,
             &username,
-            role.as_deref(),
+            Some(&role),
             state.auth.config.refresh_token_ttl,
         )
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue token"))?;
@@ -282,6 +307,9 @@ pub async fn logout(
         .auth
         .verify_token(&req.refresh_token)
         .map_err(|_| err(StatusCode::UNAUTHORIZED, "invalid refresh token"))?;
+    if !is_refresh_token(&claims) {
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid refresh token"));
+    }
     if let Some(jti) = claims_jti(&claims) {
         state
             .blacklist

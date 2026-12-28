@@ -70,6 +70,13 @@ fn clamp_limit(q: &EventListQuery) -> i64 {
     q.limit.unwrap_or(100).clamp(1, 1000)
 }
 
+fn valid_event_type(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= 64
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
 pub async fn list_domain_events(
     State(state): State<crate::AppState>,
     Query(q): Query<EventListQuery>,
@@ -81,7 +88,14 @@ pub async fn list_domain_events(
          FROM domain_event",
     );
     if let Some(t) = q.event_type.filter(|s| !s.is_empty()) {
-        sql.push_str(&format!(" WHERE event_type = '{}'", t.replace('\'', "''")));
+        if !valid_event_type(&t) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "invalid event_type filter"})),
+            )
+                .into_response();
+        }
+        sql.push_str(&format!(" WHERE event_type = '{t}'"));
     }
     sql.push_str(&format!(" ORDER BY timestamp DESC LIMIT {limit}"));
     match state.ch.query(&sql).await {
@@ -115,6 +129,14 @@ pub async fn list_domain_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_type_filter_is_whitelisted() {
+        assert!(valid_event_type("alert"));
+        assert!(valid_event_type("drift"));
+        assert!(!valid_event_type("alert' OR 1=1 --"));
+        assert!(!valid_event_type(""));
+    }
 
     #[test]
     fn domain_event_maps_to_data_point() {

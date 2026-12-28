@@ -84,7 +84,9 @@ pub async fn exec_pod_ws(
             .into_response();
     }
     let max_session_secs = state.terminal.max_session_secs;
-    ws.on_upgrade(move |socket| exec_socket(socket, state, cid, ns, pod, q, max_session_secs))
+    // 回显 superops-auth 子协议（客户端通过 Sec-WebSocket-Protocol 传 token，避免 URL 泄漏）
+    ws.protocols([crate::auth::middleware::WS_AUTH_PROTOCOL])
+        .on_upgrade(move |socket| exec_socket(socket, state, cid, ns, pod, q, max_session_secs))
         .into_response()
 }
 

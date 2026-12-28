@@ -6,7 +6,7 @@
 
 <p align="center"><em>SuperCat · the SuperOps project mascot — signal waves on the ears are the alert antenna, the collar LED is the circuit-breaker indicator</em></p>
 
-An intelligent operations platform built on the [e-cat](https://github.com/erik/e-cat) framework ecosystem (v1.9.2). An API gateway provides auth, rate limiting, circuit breaking, proxying and GraphQL; a Kubernetes resource service provides queries, logs, Watch and terminal exec; a Collector handles metric snapshots, inspection, alerts and domain-event publishing; a Tauri desktop frontend completes the picture.
+An intelligent operations platform built on the [e-cat](https://github.com/erik/e-cat) framework ecosystem (v1.9.3). An API gateway provides auth, rate limiting, circuit breaking, proxying and GraphQL; a Kubernetes resource service provides queries, logs, Watch and terminal exec; a Collector handles metric snapshots, inspection, alerts and domain-event publishing; a Tauri desktop frontend completes the picture.
 
 ## Project Mascot
 
@@ -151,7 +151,7 @@ super-ops/
 ### Gateway (:8080)
 | Feature | Description |
 |---|---|
-| Auth | login/register; JWT sign/verify via framework ecat-auth (HS256, unified `AuthClaims` injection, secret ≥32 bytes enforced); optional OAuth2 layer (ecat-auth, enabled by adding an `oauth2` config block); `X-API-Key` in-memory store (instant revocation); query-token fallback for WS; role system admin/operator/viewer (first registered user becomes admin; operator gets api:read/api:write/ops:audit/ops:cmdb/ops:scripts, viewer is api:read-only; API Keys resolve through the same role mapping) |
+| Auth | login/register; JWT sign/verify via framework ecat-auth (HS256, unified `AuthClaims` injection, secret ≥32 bytes enforced); optional OAuth2 layer (ecat-auth, enabled by adding an `oauth2` config block); `X-API-Key` in-memory store (instant revocation); WS auth via `Sec-WebSocket-Protocol` subprotocol (query-token kept only as legacy fallback); role system admin/operator/viewer (first registered user becomes admin; operator gets api:read/api:write/ops:audit/ops:cmdb/ops:scripts, viewer is api:read-only; API Keys resolve through the same role mapping) |
 | Rate limit | login 10 req / 60s / IP; Redis shared counters (falls back to memory); thresholds hot-reload via Consul KV |
 | Circuit breaker | k8s proxy trips after consecutive 5xx (50% failure / 30s window / half-open probe 3), 503 while open |
 | Service-to-service auth | every gateway → k8s-service gRPC call carries `authorization: Bearer <token>` (enabled when `services.k8s.token` is set; must match k8s-service.yaml `auth.token`); empty means plaintext (local dev) |
@@ -164,7 +164,7 @@ super-ops/
 | Script library | `/api/scripts` (GET/POST), `/api/scripts/{id}` (DELETE), `/api/scripts/{id}/run` (POST → k8s Job batch execution), `/api/scripts/runs` (GET run history), shell only (busybox:1.36), require_role("ops:scripts") |
 | Approvals | deletion gate for deployments (412 without an approved request when `approval.enabled`); `GET/POST /api/approvals` (kind=delete, target `"{cluster_id}/{ns}/{name}"`), `POST /api/approvals/{id}/decide`; **off by default** |
 | Multi-tenancy | `x-tenant-id` header parsed by `require_tenant` middleware (lowercase alnum/dash 1..=64, falls back to `default`); cmdb/scripts data filtered by `tenant_id` |
-| Vault | `/api/secrets` (GET list / POST create / GET+DELETE single, AES-256-GCM); all endpoints return 503 without a valid `SUPEROPS_MASTER_KEY` (32 bytes); ciphertext never logged |
+| Vault | `/api/secrets` (GET list / POST create / GET+DELETE single, AES-256-GCM); all endpoints return 503 without a valid `SUPEROPS_MASTER_KEY` (32 bytes); ciphertext never logged; require_role("ops:secrets") (admin only) |
 | Recordings | exec WebSocket frames mirrored to ClickHouse `exec_session` (side channel; frames carry a per-session seq, replay ordered by timestamp, seq); `/api/recordings` (GET list), `/api/recordings/{sid}/frames` (GET, up to 5000 frames), `/api/recordings/{sid}` (DELETE); read api:read / write api:write; `recording.enabled` config switch (on by default) |
 | Files | `POST /api/files` (multipart, 10MB limit, filename whitelist) + `GET /api/files/{name}`, stored in MinIO, api:write/api:read |
 | Alert center | `GET /api/alerts?level=&limit=50` (ClickHouse `alert_event`, ops:cmdb), `POST /api/alerts/{id}/ack` (api:write, idempotent), `GET /api/alerts/acks` |
@@ -196,7 +196,7 @@ Cluster management (kubeconfig CRUD + **MySQL persistence**: registrations are s
 Periodic metric collection → ClickHouse snapshots; log collection (logtail.rs: periodic Pod log ingestion → ClickHouse with a **Redis cursor** resuming each pod where it left off and falling back to a full read when the cursor line disappears (log rotation); `cursor_ttl_secs` bounds cursor retention; per-line indexing into Elasticsearch / OpenSearch when the `search:` block is set); inspection and periodic tasks take a **distributed lock** so only one instance runs them (inspect.rs `with_task_lock`, 300s TTL, shared by drift / rollback / housekeeping); alert rules (read MySQL `alert_rule`, `alert_consecutive` N-breach streaks + open-window dedup, `max_not_ready` node-alert cap, `action=restart/scale` self-heal — `selfheal.enabled` off by default and bounded by cooldown and replica caps, alerts also published as domain events via ecat-events); alert notifications (generic/DingTalk/WeCom webhooks + SMTP email `kind=email`, `levels` severity filter + on-call person appended, per-target silence window, default 300s); config drift detection (drift.rs: CMDB deployment assets vs cluster actual deployments, differences written to ClickHouse `drift_event` and published as domain events, `drift.enabled` **off by default**); release auto-rollback (rollback.rs: `status=ok` releases enter a `window_secs` observation window after `delay_secs`; deployment missing or ready==0 with replicas>0 → restore old image and mark failed, rollbacks published as domain events, `rollback.enabled` **off by default**); governance (housekeeping.rs: MySQL backup + capacity/cost estimates); audit event consumption (events.rs, messaging backend assembled by `mqtt:` / `nats:` / `mq:` priority, see mq.rs); domain-event publishing (domain_events.rs, ecat-events remote bus reusing the messaging backend); registry (on_start: registers into etcd when the `etcd:` block is set — 30s lease + `superops/services` prefix — otherwise falls back to Consul); OTLP span export.
 
 ### Frontend (:3000)
-Login, cluster list/detail, pod list & logs, deployments, nodes, terminal page (WS bidi, query-token auth, binaryType handling, optional container, pre-session confirm + server-side timeout); dashboard cards wired to real data (cluster count / Docker host count (metrics query, temporary `app` metric) / active alerts (wired to the alert center API since P6)) + cluster health aggregate card (per-cluster node/Pod Ready + totals); CMDB assets page (`/cmdb`, ProTable + create dialog + "Topology" tab (hand-written SVG ring layout: asset-type color bar, status stroke, sync button), menu between Kubernetes and Ops Center); script library page (`/ops/scripts`, dual ProTable for scripts + run history); ops center (`/ops/audit` audit log, `/ops/apikeys` API Keys, `/ops/users` user management, `/ops/alerts` alert center (10s polling + ack + one-click ticket), `/ops/alert-rules` alert rules (CRUD + enable switch), `/ops/metrics` metrics dashboard (reuses the metrics query API), `/ops/logs` log search (filters + time range), `/ops/recordings` terminal recordings (frames ordered by seq, playback), `/ops/approvals` approval center (status filter + approve/reject/cancel/reopen), `/ops/secrets` secret vault (encrypted storage + decrypted view/copy, 503 notice when master key unset), `/ops/files` file manager (multipart upload / download by name), `/ops/oncall` on-call schedule, `/ops/traces` trace viewer (Jaeger UI embed), `/ops/tickets` tickets (status flow), `/ops/releases` release pipeline (image update + records + rollback button), `/ops/chaos` chaos drills (experiment CRUD + run), `/ops/runbooks` runbooks (step execution), `/ops/capacity` capacity/cost trends (hand-written SVG), `/ops/backups` DB backup status (incl. backup-storage object card), `/ops/events` domain events (type filter + severity coloring), `/ops/config` config center (Consul KV browse/edit/delete), `/ops/quota` resource quota (cluster+namespace limits), `/ops/grafana` Grafana embed page (iframe sandbox, URL priority `?url=` > `VITE_GRAFANA_URL` > localhost:3000)); standalone Pods/Deployments/Nodes pages now carry a cluster picker (first cluster by default, no longer hardcoded to `default`; embedded pages in the cluster detail view are unaffected); the SuperCat mascot lives in the codebase — login page and sidebar logo plus favicon come from `components/super-pet.tsx` (inline SVG), and the dashboard "SuperCat on duty" card swaps its expression with the unacknowledged alert level (`CRIT*` → breaker-open red, `WARN*` → degraded amber, none → healthy green), with the "active alerts" stat card fed from the same source.
+Login, cluster list/detail, pod list & logs, deployments, nodes, terminal page (WS bidi, `Sec-WebSocket-Protocol` subprotocol auth, binaryType handling, optional container, cluster picker, pre-session confirm + server-side timeout); dashboard cards wired to real data (cluster count / CMDB hosts / CMDB app assets / active alerts (wired to the alert center API since P6)) + cluster health aggregate card (per-cluster node/Pod Ready + totals); CMDB assets page (`/cmdb`, ProTable + create dialog + "Topology" tab (hand-written SVG ring layout: asset-type color bar, status stroke, sync button), menu between Kubernetes and Ops Center); script library page (`/ops/scripts`, dual ProTable for scripts + run history); ops center (`/ops/audit` audit log, `/ops/apikeys` API Keys, `/ops/users` user management, `/ops/alerts` alert center (10s polling + ack + one-click ticket), `/ops/alert-rules` alert rules (CRUD + enable switch), `/ops/metrics` metrics dashboard (reuses the metrics query API), `/ops/logs` log search (filters + time range), `/ops/recordings` terminal recordings (frames ordered by seq, playback), `/ops/approvals` approval center (status filter + approve/reject/cancel/reopen), `/ops/secrets` secret vault (encrypted storage + decrypted view/copy, 503 notice when master key unset), `/ops/files` file manager (multipart upload / download by name), `/ops/oncall` on-call schedule, `/ops/traces` trace viewer (Jaeger UI embed), `/ops/tickets` tickets (status flow), `/ops/releases` release pipeline (image update + records + rollback button), `/ops/chaos` chaos drills (experiment CRUD + run), `/ops/runbooks` runbooks (step execution), `/ops/capacity` capacity/cost trends (hand-written SVG), `/ops/backups` DB backup status (incl. backup-storage object card), `/ops/events` domain events (type filter + severity coloring), `/ops/config` config center (Consul KV browse/edit/delete), `/ops/quota` resource quota (cluster+namespace limits), `/ops/grafana` Grafana embed page (iframe sandbox, base URL `VITE_GRAFANA_URL` (default http://localhost:3001), `?url=` same-origin override only)); standalone Pods/Deployments/Nodes pages now carry a cluster picker (first cluster by default, no longer hardcoded to `default`; embedded pages in the cluster detail view are unaffected); the SuperCat mascot lives in the codebase — login page and sidebar logo plus favicon come from `components/super-pet.tsx` (inline SVG), and the dashboard "SuperCat on duty" card swaps its expression with the unacknowledged alert level (`CRIT*` → breaker-open red, `WARN*` → degraded amber, none → healthy green), with the "active alerts" stat card fed from the same source.
 
 ### API surface (OpenAPI at /api/docs)
 `/api/auth/register|login`, `/api/keys` (CRUD), `/api/users` (`PATCH /{id}/status` enable/disable), `/api/audit/events` (audit query, limit/offset/level), `/api/logs/search` (log search, ClickHouse / ES-OpenSearch dispatch), `/api/cmdb/assets` (GET/POST), `/api/cmdb/stats` (GET), `/api/cmdb/topology` (GET topology query), `/api/cmdb/topology/sync` (POST topology sync), `/api/cmdb/topology/explore` (POST native graph query), `/api/cmdb/assets/{id}` (DELETE), `/api/scripts` (GET/POST), `/api/scripts/{id}` (DELETE), `/api/scripts/{id}/run` (POST), `/api/scripts/runs` (GET), `/api/approvals` (GET/POST, delete-approval gate), `/api/approvals/{id}/decide` (POST), `/api/secrets` (GET/POST), `/api/secrets/{name}` (GET/DELETE), `/api/recordings` (GET), `/api/recordings/{sid}` (DELETE), `/api/recordings/{sid}/frames` (GET), `/api/files` (POST upload), `/api/files/{name}` (GET download), `/api/alerts` (GET, level/limit), `/api/alerts/{id}/ack` (POST), `/api/alerts/acks` (GET), `/api/alert-rules` (GET/POST/PATCH/DELETE, rules engine), `/api/tickets` (GET/POST), `/api/tickets/{id}` (GET/PATCH/DELETE), `/api/runbooks` (GET/POST), `/api/runbooks/{id}` (GET/PATCH/DELETE), `/api/runbooks/{id}/run` (POST), `/api/oncall` (GET/POST), `/api/releases` (GET/POST), `/api/releases/{id}/rollback` (POST), `/api/chaos` (GET/POST), `/api/chaos/{id}` (DELETE), `/api/chaos/{id}/run` (POST), `/api/quota` (GET/POST), `/api/quota/{id}` (DELETE), `/api/capacity/summary|trend` (GET), `/api/backups/status` (GET/POST), `/api/backups/summary` (GET), `/api/backups/objects` (GET, S3/MinIO object list), `/api/events` (GET, domain events, event_type filter), `/api/graphql` (POST, GraphQL), `/api/config/remote/keys` (GET), `/api/config/remote/keys/{key}` (GET/PUT/DELETE, Consul KV), `/api/k8s/aggregate` (GET, cross-cluster summary), `/api/k8s/clusters[/{id}][/pods|/deployments|/nodes|/metrics]`, `/api/k8s/clusters/{id}/pods/{ns}/{pod}/logs|exec` (exec needs `?confirm=1`), `/api/k8s/clusters/{id}/deployments/{ns}/{name}/scale|restart` (`DELETE` to remove), `/api/v1/metrics/query`, `/api/health`, `/api/docs`.
@@ -205,7 +205,7 @@ Login, cluster list/detail, pod list & logs, deployments, nodes, terminal page (
 
 ```bash
 # 1. Infrastructure (MySQL 3307 / Redis 6380 / ClickHouse 8124 / Prometheus 9095 /
-#    Kafka 9092 / Consul 8500 / Jaeger 4317+16686 / MinIO 9002+9003)
+#    Grafana 3001 / Alertmanager 9094 / Kafka 9092 / Consul 8500 / Jaeger 4317+16686 / MinIO 9002+9003)
 cd deploy && cp .env.example .env && sudo docker compose up -d
 
 # 2. Generate protobuf (first time or after proto changes)
@@ -231,14 +231,16 @@ Test account (local dev DB): `erik / Test1234!`
 |---|---|
 | gateway HTTP | 8080 |
 | gateway gRPC | 9090 |
-| k8s service gRPC | 9091 |
-| collector | 0 (tasks only) |
+| k8s service | 9091 (gRPC) / 9101 (metrics+health) |
+| collector | 9102 (metrics+health) |
 | frontend (vite) | 3000 |
 | MinIO | 9002 (API) / 9003 (console) |
 | MySQL | 3307 |
 | Redis | 6380 |
 | ClickHouse | 8124 (HTTP) / 9001 (native) |
 | Prometheus | 9095 |
+| Grafana | 3001 |
+| Alertmanager | 9094 |
 | Kafka | 9092 |
 | Consul | 8500 |
 | Jaeger | 4317 (OTLP) / 16686 (UI) |
@@ -252,16 +254,17 @@ Test account (local dev DB): `erik / Test1234!`
 | `SUPEROPS_MASTER_KEY` | vault master key (32 bytes; `/api/secrets` returns 503 when unset) |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | MinIO credentials (`deploy/.env`, change in production) |
 | `RUST_LOG` | tracing level (defaults to info) |
+| `VITE_GRAFANA_URL` | frontend build-time Grafana embed base URL (default http://localhost:3001) |
 
 Infra passwords are injected via `deploy/.env` (template: `deploy/.env.example`); service YAMLs live in `config/`.
 
 ## Tests & CI
 
-- 444 workspace unit/integration tests, all passing (gateway 114 / k8s 18 / collector 65 / ecat crates; see the test matrix in `docs/audit-report-2026-08-06.md`)
+- workspace unit/integration tests all passing (gateway / k8s / collector / ecat crates)
 - E2E & security: login/register, k8s route happy & error paths, auth bypass, JWT forgery, 429 rate limit, 503 breaker, API Key lifecycle (see `docs/audit-report-2026-08-06.md`)
 - Runtime checks: Consul register/deregister, KV hot reload (threshold 3↔10 both ways), Jaeger spans, Prometheus target up
 - Workspace-wide `cargo clippy --all-targets` has zero warnings; frontend build is warning-free (route-level code splitting + vendor chunking, vendor-antd 786.5kB / index 15.3kB)
-- CI (`.github/workflows/ci.yml`), four pipelines: workspace `cargo fmt --check` + `cargo check --workspace` + `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`; frontend `npm ci` + `npm run test` + `npm run build`; `docker build` for all three service images (**build only, never pushed** — `gateway` / `k8s` / `collector`) + `cargo build -p bench` smoke compile
+- CI (`.github/workflows/ci.yml`), four pipelines: workspace `cargo fmt --check` + `cargo check --workspace` + `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`; frontend `npm ci` + `npm run test` + `npm run build`; `docker build` for all three service images (**build only, never pushed** — `gateway` / `k8s` / `collector`) + `cargo build -p bench` smoke compile; a `tauri` job checks the desktop app; CI runs on both `main` and `dev`, and `vX.Y.Z` tags build and push all three service images to GHCR
 
 ## Known Limits
 
@@ -275,6 +278,8 @@ Infra passwords are injected via `deploy/.env` (template: `deploy/.env.example`)
 - **Single-instance deployment**: rate-limit counters are shared via Redis, but services themselves run as single instances
 - **Cluster registry persistence**: with `database.url` set, k8s cluster registrations are stored in MySQL and loaded at startup; if the DB is unreachable or unset, it degrades to pure in-memory (registrations lost on restart, WARN at startup)
 - **Service-to-service auth / gRPC TLS**: with `auth.token` empty, k8s-service accepts unauthenticated calls and warns (local-dev default); `tls.enabled` defaults to `false` (plaintext gRPC). Both must be switched on explicitly in production
+- **Token types**: access/refresh tokens are separated by a `token_type` claim; legacy tokens without it require re-login after upgrade
+- **Terminal confirmation**: `terminal.require_confirm` relies on an explicit WS query param `confirm=1` (a client-side acknowledgement, not a security boundary); access is enforced by the api:write role, recording and session timeout
 - **Log cursor**: the logtail cursor lives in Redis; without Redis or `lock.url` the cursor is skipped (full re-collection each cycle, WARN) — ingestion into ClickHouse is unaffected
 - **WAF boundary**: security scan covers headers/body plaintext payloads; percent-encoded payloads in URIs are out of scope (scanner does not URL-decode); large bodies like `/api/files` uploads are scanned up to 10MB (500 beyond that)
 - **Auto-rollback**: `rollback.enabled` off by default (collector.yaml); when on, only applies within the observation window (`delay_secs`~`delay_secs+window_secs`) to `status=ok` releases that have a previous image; triggers only when the deployment is missing or `ready==0 && replicas>0` (scaling with replicas=0 is not misjudged)
@@ -283,6 +288,7 @@ Infra passwords are injected via `deploy/.env` (template: `deploy/.env.example`)
 - **Backup objects**: without a `storage:` block, `/api/backups/objects` returns an empty object list + provider placeholder (frontend shows "S3/MinIO not configured"); S3/MinIO is an optional backend, not part of docker-compose
 - **MQ multi-protocol**: collector messaging priority `mqtt:` > `nats:` > `mq:` (Kafka); if MQ initialization fails, audit consumption and domain-event publish/consume are disabled (WARN degradation, service keeps running)
 - **etcd registry**: without an `etcd:` block, the collector falls back to Consul registration; unreachable etcd endpoints only warn, never block startup
+- **ClickHouse retention**: auto-created tables default to a 30-day TTL (`ch.retention_days`, 0 disables); column types are inferred from the first write and never auto-ALTERed, so type changes require a manual migration/table rebuild
 
 ## Docs
 

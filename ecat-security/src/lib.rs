@@ -95,9 +95,11 @@ fn request_parts<B>(req: &Request<B>) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     parts.push(req.uri().to_string());
     for (name, value) in req.headers() {
-        // 认证凭据头（Authorization: Bearer <JWT>）不扫描：JWT 结构会被 security_rust
-        // 判定为 jwt_attack，误伤全部需认证的 API
-        if name == axum::http::header::AUTHORIZATION {
+        // 认证凭据头（Authorization: Bearer <JWT> / WS 子协议 token）不扫描：
+        // JWT 结构会被 security_rust 判定为 jwt_attack，误伤全部需认证的 API
+        if name == axum::http::header::AUTHORIZATION
+            || name.as_str().eq_ignore_ascii_case("sec-websocket-protocol")
+        {
             continue;
         }
         if let Ok(v) = value.to_str() {
@@ -208,9 +210,9 @@ impl SecurityBodyLayer {
         self
     }
 
-    /// 跳过指定路径前缀的扫描（如认证凭据端点 body 含 JWT，属正常业务而非攻击）。
-    pub fn skip_paths(mut self, prefixes: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.skip_paths = prefixes.into_iter().map(Into::into).collect();
+    /// 跳过指定精确路径的扫描（如认证凭据端点 body 含 JWT / kubeconfig，属正常业务而非攻击）。
+    pub fn skip_paths(mut self, paths: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.skip_paths = paths.into_iter().map(Into::into).collect();
         self
     }
 }
@@ -264,12 +266,13 @@ where
         let mut inner = self.inner.clone();
         let parts = request_parts(&req);
         let strings: Vec<&str> = parts.iter().map(|s| s.as_str()).collect();
-        let header_results = scanner.scan_parts(&strings);
-        // 认证凭据端点（body 含 JWT 等）按前缀跳过扫描，仅透传
+        let mut header_results = scanner.scan_parts(&strings);
+        // 认证凭据端点（body 含 JWT 等）与 kubeconfig 创建端点按精确路径跳过 body 扫描，headers 仍扫描；
+        // 不能用前缀匹配，否则会连带放行 /api/k8s/clusters/* 等全部子路由。
         let skipped = self
             .skip_paths
             .iter()
-            .any(|p| req.uri().path().starts_with(p.as_str()));
+            .any(|p| req.uri().path() == p.as_str());
 
         Box::pin(async move {
             let (parts, body) = req.into_parts();
@@ -280,12 +283,10 @@ where
                 .map_err(|e| SecurityError::Inner(Box::new(e)))?;
 
             if !skipped {
-                let mut results = header_results;
-                results.extend(scanner.scan_body(&bytes));
-
-                if let Some(err) = evaluate(&results) {
-                    return Err(err);
-                }
+                header_results.extend(scanner.scan_body(&bytes));
+            }
+            if let Some(err) = evaluate(&header_results) {
+                return Err(err);
             }
 
             let req = Request::from_parts(parts, axum::body::Body::from(bytes));
@@ -331,19 +332,25 @@ mod tests {
     }
 
     #[test]
-    fn skip_paths_prefix_matching() {
-        let layer = SecurityBodyLayer::new().skip_paths(["/api/auth/refresh"]);
+    fn skip_paths_exact_matching() {
+        let layer = SecurityBodyLayer::new().skip_paths(["/api/auth/refresh", "/api/k8s/clusters"]);
         assert!(
             layer
                 .skip_paths
                 .iter()
-                .any(|p| "/api/auth/refresh".starts_with(p.as_str()))
+                .any(|p| p.as_str() == "/api/auth/refresh")
         );
         assert!(
             !layer
                 .skip_paths
                 .iter()
-                .any(|p| "/api/cmdb/assets".starts_with(p.as_str()))
+                .any(|p| p.as_str() == "/api/k8s/clusters/abc/deployments/ns/app/scale")
+        );
+        assert!(
+            !layer
+                .skip_paths
+                .iter()
+                .any(|p| p.as_str() == "/api/cmdb/assets")
         );
     }
 

@@ -88,7 +88,7 @@
   <text x="40" y="922" fill="#334155">│   ├── 注册配置：ecat-registry / -consul / -etcd / ecat-config-remote</text>
   <text x="40" y="940" fill="#334155">│   ├── 可观测：ecat-tracing / -otlp / ecat-metrics / ecat-health / ecat-events</text>
   <text x="40" y="958" fill="#334155">│   └── 其他：ecat-scheduler / ecat-lock / ecat-circuit-breaker / ecat-openapi /</text>
-  <text x="40" y="976" fill="#334155">│       ecat-bench / ecat-cli / ecat-client / ecat-deploy / ecat-versioning / ecat-graphql</text>
+  <text x="40" y="976" fill="#334155">│       ecat-bench / ecat-cli / ecat-client / ecat-versioning / ecat-graphql</text>
 
   <text x="40" y="1010" fill="#0f172a" font-weight="bold">├── superops-protos/</text>
   <text x="520" y="1010" fill="#94a3b8">protobuf 生成代码（common.v1 / k8s.v1）</text>

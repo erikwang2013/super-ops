@@ -258,6 +258,7 @@ mod tests {
                 username: None,
                 password: None,
                 tls: None,
+                retention_days: 30,
             },
             mq: KafkaConfig {
                 brokers: "localhost:9092".into(),
